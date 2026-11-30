@@ -392,6 +392,30 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .menu-prices li .dots { flex: 1; border-bottom: 1.5px dotted var(--ink-5); transform: translateY(-4px); }
 .avail-word { font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--gold-400); }
 .avail-word.soon { color: #f5a26b; }
+/* Ventes et caisse */
+.price-input { font-size: 22px; font-weight: 800; height: 56px; padding-right: 40px; font-variant-numeric: tabular-nums; }
+.input-wrap .euro { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--ink-3); font-weight: 700; }
+.input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-bg); }
+.sale-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 14px 16px; border-radius: 16px; background: var(--night); color: #f3ead8; }
+.sale-total span { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--gold-300); }
+.sale-total b { font-family: var(--display); font-size: 26px; font-variant-numeric: tabular-nums; }
+.sale-line { margin-top: 2px; color: var(--ok); font-size: 14px; }
+.sale-line.changed { color: var(--accent-600); }
+.sale-line .was { text-decoration: line-through; color: var(--ink-4); }
+.sale-why { margin-top: 2px; font-size: 13px; font-weight: 700; color: #8a3d0e; display: flex; gap: 6px; align-items: center; }
+.sale-why .icon { width: 14px; height: 14px; flex: none; }
+.review-card { padding: 16px 18px; border-color: #f6cfb0; background: var(--accent-bg); }
+.cash-stats .cash-main { background: var(--night); color: #f3ead8; border-color: var(--night); }
+.cash-stats .cash-main span { color: var(--gold-300); }
+.cash-stats .cash-main .icon { color: var(--gold-400); }
+.cash-stats b { font-size: 28px; }
+.gap-on { border-color: #f6cfb0; background: var(--accent-bg); }
+.sale-row { display: flex; gap: 12px; padding: 12px 16px; align-items: flex-start; }
+.sale-row.changed { box-shadow: inset 3px 0 0 var(--accent); }
+.sale-row .amount { text-align: right; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sale-row a { color: inherit; text-decoration: none; }
+.seg.wrap-seg { flex-wrap: wrap; overflow: visible; }
+.seg.wrap-seg button { flex: 1 0 auto; }
 .menu-prices .price { font-family: var(--display); font-weight: 600; font-size: 21px; color: var(--gold-400); }
 .ref-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid rgb(232 119 46 / .45); background: rgb(232 119 46 / .07); }
 .ref-card .code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 700; font-size: 24px; letter-spacing: .04em; color: var(--accent); }
@@ -604,6 +628,13 @@ export const REASONS = {
   other: 'Autre',
 }
 export const REMOVAL_REASONS = ['sale', 'internal_reservation', 'damaged', 'other']
+export const BUYERS = { customer: 'Client', employee: 'Employé' }
+export const PAYMENTS = { cash: 'Espèces', card: 'Carte' }
+/** Sortie de stock sans vente (abîmée, correction, réservation interne, autre) : le principal la vérifie. */
+export function isExitWithoutSale(m) { return m.delta < 0 && m.reason !== 'sale' && m.reason !== 'transfer' }
+export function needsReview(m) { return isExitWithoutSale(m) && !m.reviewed_at }
+/** Le prix encaissé diffère du prix prévu dans l'appli. */
+export function priceChanged(s) { return s.list_price_cents !== null && s.list_price_cents !== undefined && s.unit_price_cents !== s.list_price_cents }
 export const ADDITION_REASONS = ['stock_in', 'return', 'other']
 export const STATUS_LABELS = { published: 'Publiée', hidden: 'Masquée', archived: 'Archivée' }
 export const AVAILABILITY_LABELS = { available: 'Disponible', upcoming: 'À venir', soldout: 'Épuisée', hidden: 'Masquée', archived: 'Archivée' }
@@ -882,12 +913,66 @@ export function binderTodo(visuals, reservations = []) {
   return { toAdd: toAdd.sort(byTitle), toRemove: toRemove.sort(byTitle) }
 }
 
+/* ── Caisse (principal uniquement) ───────────────────────────────────── */
+/** Totaux d'une liste de ventes : encaissé, espèces / carte, employés, écarts de prix. */
+export function salesSummary(sales) {
+  const t = { count: 0, copies: 0, total: 0, cash: 0, card: 0, employee: 0, employeeCount: 0, changed: 0, gap: 0, bySeller: [] }
+  const sellers = new Map()
+  for (const s of sales) {
+    t.count++; t.copies += s.quantity; t.total += s.total_cents
+    t[s.payment] += s.total_cents
+    if (s.buyer === 'employee') { t.employee += s.total_cents; t.employeeCount += s.quantity }
+    if (priceChanged(s)) { t.changed++; t.gap += (s.list_price_cents - s.unit_price_cents) * s.quantity }
+    const who = s.movement?.actor_name || '—'
+    const row = sellers.get(who) || { name: who, count: 0, copies: 0, total: 0, changed: 0 }
+    row.count++; row.copies += s.quantity; row.total += s.total_cents; if (priceChanged(s)) row.changed++
+    sellers.set(who, row)
+  }
+  t.bySeller = [...sellers.values()].sort((a, b) => b.total - a.total || COLLATOR.compare(a.name, b.name))
+  return t
+}
+/** Minuit (heure de Paris) du jour AAAA-MM-JJ, en instant ISO (UTC). */
+export function parisMidnightIso(day) {
+  const guess = new Date(`${day}T00:00:00Z`)
+  for (const h of [-1, -2, 0, -3, 1]) {   // décalage de Paris : +1 h l'hiver, +2 h l'été
+    const d = new Date(guess.getTime() + h * 3600_000)
+    if (parisDay(d) === day && parisDay(new Date(d.getTime() - 1)) !== day) return d.toISOString()
+  }
+  return guess.toISOString()
+}
+/** Période de caisse → { from, to } (jours de Paris, fin exclue) et libellé. */
+export function cashPeriod(key, today = todayParis()) {
+  const month = today.slice(0, 7)
+  const prevMonth = addDays(`${month}-01`, -1).slice(0, 7)
+  const r = {
+    today: [today, addDays(today, 1), 'Aujourd’hui'],
+    yesterday: [addDays(today, -1), today, 'Hier'],
+    '7d': [addDays(today, -6), addDays(today, 1), '7 derniers jours'],
+    month: [`${month}-01`, addDays(today, 1), 'Ce mois-ci'],
+    lastmonth: [`${prevMonth}-01`, `${month}-01`, 'Mois dernier'],
+    all: [null, null, 'Depuis le début'],
+  }[key] || [today, addDays(today, 1), 'Aujourd’hui']
+  return { from: r[0], to: r[1], label: r[2] }
+}
+/** Export CSV (séparateur « ; », lisible par Excel en français). */
+export function salesCsv(sales) {
+  const esc = (v) => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
+  const eur = (c) => (c === null || c === undefined ? '' : (c / 100).toFixed(2).replace('.', ','))
+  const head = ['Date', 'Heure', 'Film', 'Référence', 'Format', 'Quantité', 'Prix prévu', 'Prix encaissé', 'Total', 'Paiement', 'Pour', 'Motif du prix', 'Vendu par', 'Commentaire']
+  const rows = sales.map((s) => {
+    const d = new Date(s.created_at)
+    return [parisDay(d), d.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }), s.movement?.film_title, s.movement?.visual_ref, s.movement?.format_label,
+      s.quantity, eur(s.list_price_cents), eur(s.unit_price_cents), eur(s.total_cents), PAYMENTS[s.payment], BUYERS[s.buyer], s.price_note, s.movement?.actor_name, s.movement?.note]
+  })
+  return '\ufeff' + [head, ...rows].map((r) => r.map(esc).join(';')).join('\r\n')
+}
+
 /* ── Adresses (routage) ──────────────────────────────────────────────── */
 export const ADMIN_BASE = '/espace-interne'
 const ADMIN_ROUTES = [
   ['', 'dashboard'], ['/stock', 'stock'], ['/reservations', 'reservations'], ['/ajouter', 'add'], ['/affiche/:id', 'visual'],
   ['/emplacements', 'locations'], ['/emplacements/:id', 'location'], ['/historique', 'history'],
-  ['/inventaire', 'inventory'], ['/catalogue-papier', 'catalogue'], ['/reglages', 'settings'], ['/administrateurs', 'admins'],
+  ['/inventaire', 'inventory'], ['/catalogue-papier', 'catalogue'], ['/caisse', 'cash'], ['/reglages', 'settings'], ['/administrateurs', 'admins'],
   ['/mot-de-passe-oublie', 'forgot'], ['/nouveau-mot-de-passe', 'recovery'], ['/activation', 'activation'],
   ['/initialisation', 'setup'],
 ]
@@ -1058,6 +1143,10 @@ const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
+  banknote: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+  card: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+  tag: '<path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
 }
 const icon = (name, cls = '') => raw(`<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`)
@@ -1197,6 +1286,7 @@ document.addEventListener('click', (e) => {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 })
 document.addEventListener('input', (e) => {
+  if (e.target.getAttribute?.('aria-invalid') === 'true') e.target.removeAttribute('aria-invalid')
   const box = e.target.closest?.('[data-stepper]')
   if (box && e.target.tagName === 'INPUT') syncStepper(box)
 })
@@ -1362,7 +1452,9 @@ const api = {
   admins: async () => ok(await sb.from('admin_profiles').select('*').order('created_at')),
   reservations: () => fetchAll((a, b) => sb.from('reservations').select('*').order('created_at', { ascending: false }).range(a, b)),
   movements: async (q = {}) => {
-    let r = sb.from('stock_movements').select('*').order('id', { ascending: false }).limit(q.limit || 50)
+    // Montants : demandés seulement par le principal (la base ne les renvoie de toute façon qu'à lui).
+    let r = sb.from('stock_movements').select(q.withSales ? '*, sale:sales(*)' : '*').order('id', { ascending: false }).limit(q.limit || 50)
+    if (q.toReview) r = r.lt('delta', 0).not('reason', 'in', '(sale,transfer)').is('reviewed_at', null)
     if (q.visualId) r = r.eq('visual_id', q.visualId)
     if (q.locationId) r = r.eq('location_id', q.locationId)
     if (q.reason) r = r.eq('reason', q.reason)
@@ -1373,6 +1465,19 @@ const api = {
       r = r.or(`film_title.ilike.*${t}*,visual_ref.ilike.*${t}*,note.ilike.*${t}*,actor_name.ilike.*${t}*,location_name.ilike.*${t}*`)
     }
     return ok(await r)
+  },
+  /** Ventes encaissées (principal uniquement : la base ne renvoie rien aux autres). */
+  sales: ({ from, to } = {}) => fetchAll((a, b) => {
+    let r = sb.from('sales').select('*, movement:stock_movements(created_at, film_title, visual_ref, visual_id, format_label, location_name, actor_name, note)')
+    if (from) r = r.gte('created_at', from)
+    if (to) r = r.lt('created_at', to)
+    return r.order('created_at', { ascending: false }).range(a, b)
+  }),
+  reviewCount: async () => {
+    const { count, error } = await sb.from('stock_movements').select('id', { count: 'exact', head: true })
+      .lt('delta', 0).not('reason', 'in', '(sale,transfer)').is('reviewed_at', null)
+    if (error) throw error
+    return count || 0
   },
   rpc: async (name, args) => ok(await sb.rpc(name, args)),
   update: async (table, match, patch) => { let q = sb.from(table).update(patch); for (const [k, v] of Object.entries(match)) q = q.eq(k, v); return ok(await q) },
@@ -1743,14 +1848,16 @@ function startPublicRefresh() {
 const ADM = {
   profile: null, visuals: [], formats: [], locations: [], settings: null, reservations: [],
   loaded: false, shell: false, refreshView: null, channel: null, lastLoad: 0, movementVersion: 0,
+  toReview: 0,   // sorties sans vente à vérifier (principal uniquement)
 }
 const isOwner = () => ADM.profile?.role === 'owner' && ADM.profile?.status === 'active'
 const activeFormats = () => ADM.formats.filter((f) => f.is_active)
 const activeFormatIds = () => new Set(activeFormats().map((f) => f.id))
 
 async function loadAdminData() {
-  const [visuals, formats, locations, settings, reservations] = await Promise.all([api.visuals(), api.formats(), api.locations(), api.settings(), api.reservations()])
-  Object.assign(ADM, { visuals, formats, locations, settings, reservations, loaded: true, lastLoad: Date.now() })
+  const [visuals, formats, locations, settings, reservations, toReview] = await Promise.all([api.visuals(), api.formats(), api.locations(), api.settings(), api.reservations(),
+    isOwner() ? api.reviewCount().catch(() => 0) : 0])
+  Object.assign(ADM, { visuals, formats, locations, settings, reservations, toReview, loaded: true, lastLoad: Date.now() })
   applyBrand(settings)
   updateResaBadge()
 }
@@ -1768,6 +1875,8 @@ function resaTodo() {
 function updateResaBadge() {
   const n = ADM.loaded ? resaTodo() : 0
   $$('[data-nav="reservations"] .nav-count').forEach((el) => { el.textContent = n ? String(n) : ''; el.hidden = !n })
+  const r = isOwner() ? ADM.toReview : 0
+  $$('[data-nav="cash"] .nav-count').forEach((el) => { el.textContent = r ? String(r) : ''; el.hidden = !r })
 }
 let purgeDone = false
 /** Effacement automatique des données clients 30 jours après la clôture (une fois par session). */
@@ -1855,8 +1964,8 @@ async function renderAdmin(route) {
   main.replaceChildren(page)
   ADM.refreshView = null
   const fn = ADMIN_PAGES[route.name]
-  if ((route.name === 'admins') && !isOwner()) {
-    setHTML(page, html`<div class="empty"><div class="ico">${icon('shield')}</div><h3>Réservé à l’administrateur principal</h3><p>Seul l’administrateur principal peut gérer les comptes.</p></div>`)
+  if ((route.name === 'admins' || route.name === 'cash') && !isOwner()) {
+    setHTML(page, html`<div class="empty"><div class="ico">${icon('shield')}</div><h3>Réservé à l’administrateur principal</h3><p>${route.name === 'cash' ? 'Seul l’administrateur principal voit les montants encaissés.' : 'Seul l’administrateur principal peut gérer les comptes.'}</p></div>`)
     return
   }
   try { await fn(page, route.params) } catch (e) { console.error(e); setHTML(page, html`<div class="alert error">${errMsg(e)}</div>`) }
@@ -1868,6 +1977,7 @@ const NAV = [
   ['reservations', '/reservations', 'bookmark', 'Réservations', 'Réservations'],
   ['locations', '/emplacements', 'pin', 'Emplacements'],
   ['history', '/historique', 'history', 'Historique', 'Historique'],
+  ['cash', '/caisse', 'wallet', 'Caisse', null, true],
   ['catalogue', '/catalogue-papier', 'book', 'Catalogue papier'],
   ['inventory', '/inventaire', 'printer', 'Liste de stock'],
   ['settings', '/reglages', 'settings', 'Réglages'],
@@ -1883,7 +1993,7 @@ function mountAdminShell() {
     <aside class="side"><div class="grain" style="position:absolute;inset:0;opacity:.6;pointer-events:none"></div>
       <div class="brand" style="position:relative">${wordmarkHtml(s, 'sm', A())}<span class="role">Espace interne</span></div>
       <a class="btn btn-accent lg add" href="${A('/ajouter')}" style="position:relative">${icon('plus')} Ajouter une affiche</a>
-      <nav aria-label="Navigation administration" style="position:relative">${nav.map(([k, p, ic, label]) => html`<a href="${A(p)}" data-nav="${k}">${icon(ic)} ${label}${k === 'reservations' ? html`<span class="nav-count" hidden></span>` : ''}</a>`)}</nav>
+      <nav aria-label="Navigation administration" style="position:relative">${nav.map(([k, p, ic, label]) => html`<a href="${A(p)}" data-nav="${k}">${icon(ic)} ${label}${k === 'reservations' || k === 'cash' ? html`<span class="nav-count" hidden></span>` : ''}</a>`)}</nav>
       <div class="foot" style="position:relative">
         <p class="me truncate">${ADM.profile.display_name || ADM.profile.email}<br>${ROLE_LABELS[ADM.profile.role]}</p>
         <a href="/" target="_blank" rel="noopener">${icon('external')} Voir la vitrine publique</a>
@@ -2497,19 +2607,96 @@ function removeSheet(args, after) {
     body: html`<div class="stack"><p class="muted small">${text} — ${plural(q, 'exemplaire')} en stock${reserved ? html` dont <b>${reserved} réservé${reserved > 1 ? 's' : ''}</b> pour des clients` : ''}</p>
       ${upcoming ? html`<div class="alert warn">${icon('calendar')} Pas encore en vente : disponible à la vente à partir du <b>${formatDay(v.available_from)}</b>. Vous pouvez la réserver pour un client depuis sa fiche.</div>` : ''}
       <div class="row between" style="padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface)"><b>Quantité à retirer</b>${stepperHtml('qty', 1, { min: 1, max: Math.max(1, free), label: 'Quantité à retirer' })}</div>
-      <div class="field"><label for="rm-note">Commentaire (facultatif)</label><input class="input" id="rm-note" name="note" placeholder="Raison, précision…"></div>
-      <p class="eyebrow">Motif</p>
-      <div class="grid2" style="gap:8px">${REMOVAL_REASONS.map((r, i) => html`<button class="btn ${i === 0 ? 'btn-primary' : 'btn-secondary'} lg" style="${i === 0 || r === 'other' ? 'grid-column:1/-1' : ''}" data-reason="${r}" ${attr(i === 0 && !upcoming, 'data-autofocus')} ${attr(r === 'sale' && upcoming, 'disabled')}>${REASONS[r]}${r === 'sale' && upcoming ? ` (dès le ${formatDay(v.available_from, { day: 'numeric', month: 'short' })})` : ''}</button>`)}</div></div>`,
+      <button class="btn btn-primary lg block" data-reason="sale" ${attr(!upcoming, 'data-autofocus')} ${attr(upcoming, 'disabled')}>${icon('wallet')} Vente${upcoming ? ` (dès le ${formatDay(v.available_from, { day: 'numeric', month: 'short' })})` : ''}</button>
+      <p class="eyebrow" style="margin-top:6px">Sortie sans vente</p>
+      <div class="field"><label for="rm-note">Motif (obligatoire)</label><input class="input" id="rm-note" name="note" maxlength="300" placeholder="Ex. affiche déchirée, offerte au distributeur…">
+        <span class="hint">${isOwner() ? 'Obligatoire pour toute sortie sans vente.' : 'Obligatoire pour toute sortie sans vente : l’administrateur principal en est informé.'}</span></div>
+      <div class="grid2" style="gap:8px">${REMOVAL_REASONS.filter((r) => r !== 'sale').map((r) => html`<button class="btn btn-secondary lg" style="${r === 'other' ? 'grid-column:1/-1' : ''}" data-reason="${r}">${REASONS[r]}</button>`)}</div></div>`,
   })
   m.el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-reason]')
     if (!b) return
+    const qty = stepperValue(m.el, 'qty')
+    if (b.dataset.reason === 'sale') {
+      m.close()
+      return saleSheet({ ...args, qty, maxQty: free }, after)
+    }
+    const note = $('#rm-note', m.el)
+    if (!note.value.trim()) {
+      note.setAttribute('aria-invalid', 'true'); note.focus()
+      return toast('Indiquez le motif de cette sortie (ex. affiche déchirée).', 'error')
+    }
     const all = $$('[data-reason]', m.el), was = all.map((x) => x.disabled)
     all.forEach((x) => { if (x !== b) x.disabled = true })
     busy(b, async () => {
-      const okk = await moveStock({ ...args, delta: -stepperValue(m.el, 'qty'), reason: b.dataset.reason, note: $('#rm-note', m.el).value })
+      const okk = await moveStock({ ...args, delta: -qty, reason: b.dataset.reason, note: note.value })
       all.forEach((x, i) => (x.disabled = was[i]))
       if (okk) { m.close(); after?.() }
+    })
+  })
+}
+
+/**
+ * Vente (ou retrait d'une réservation) : prix proposé = prix de l'affiche, modifiable
+ * (motif obligatoire si changé), client / employé, espèces / carte.
+ * Les montants ne sont ensuite visibles que par l'administrateur principal.
+ */
+function saleSheet({ visualId, formatId, locationId, qty = 1, maxQty = 1, reservation = null }, after) {
+  const { v, f, text } = rowLabel({ visualId, formatId, locationId })
+  const list = v && f ? effectivePrice(v, f) : null
+  const m = openModal({
+    title: reservation ? `Retrait · réservation n° ${reservation.number}` : 'Vente', size: 'sm',
+    body: html`<div class="stack" data-sale>
+      <p class="muted small">${text}</p>
+      ${reservation
+        ? html`<p class="hint">${icon('bookmark')} ${plural(qty, 'exemplaire réservé', 'exemplaires réservés')}. L’historique indiquera seulement le numéro de réservation, jamais le nom du client.</p>`
+        : html`<div class="row between" style="padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface)"><b>Quantité vendue</b>${stepperHtml('qty', Math.min(qty, Math.max(1, maxQty)), { min: 1, max: Math.max(1, maxQty), label: 'Quantité vendue' })}</div>`}
+      <div class="field"><span class="label">Vente pour</span>${segHtml('buyer', 'customer', Object.entries(BUYERS), 'block')}</div>
+      <div class="field"><label for="sl-price">Prix par affiche</label>
+        <div class="input-wrap"><input class="input price-input" id="sl-price" inputmode="decimal" value="${centsToInput(list)}" placeholder="0,00" autocomplete="off"><span class="euro">€</span></div>
+        <span class="hint">${list !== null ? `Prix prévu dans l’appli : ${formatPrice(list)}` : 'Aucun prix prévu pour ce format : saisissez le prix encaissé.'}</span></div>
+      <div class="field hidden" data-why><label for="sl-why">Pourquoi ce prix ? (obligatoire)</label>
+        <input class="input" id="sl-why" maxlength="300" placeholder="Ex. prix employé, remise, affiche un peu abîmée" autocomplete="off">
+        <span class="hint">${icon('info')} Le changement de prix est enregistré et visible par l’administrateur principal.</span></div>
+      <div class="field"><span class="label">Paiement</span>${segHtml('payment', '', Object.entries(PAYMENTS), 'block')}</div>
+      <div class="field"><label for="sl-note">Commentaire (facultatif)</label><input class="input" id="sl-note" maxlength="300" autocomplete="off"></div>
+      <div class="sale-total"><span>Total à encaisser</span><b data-total></b></div></div>`,
+    footer: html`<button class="btn btn-primary lg block" data-ok>${icon('check')} Enregistrer la vente</button>`,
+  })
+  const priceEl = $('#sl-price', m.el), whyBox = $('[data-why]', m.el)
+  const count = () => (reservation ? qty : stepperValue(m.el, 'qty'))
+  const sync = () => {
+    const c = parsePriceToCents(priceEl.value)
+    const valid = c !== null && !Number.isNaN(c)
+    whyBox.classList.toggle('hidden', !(valid && list !== null && c !== list))
+    $('[data-total]', m.el).textContent = valid ? `${count() > 1 ? `${count()} × ${formatPrice(c)} = ` : ''}${formatPrice(c * count())}` : '—'
+  }
+  m.el.addEventListener('input', sync)
+  m.el.addEventListener('click', () => setTimeout(sync))
+  sync()
+  $('[data-ok]', m.el).addEventListener('click', (e) => {
+    const price = parsePriceToCents(priceEl.value)
+    if (price === null || Number.isNaN(price)) { priceEl.setAttribute('aria-invalid', 'true'); priceEl.focus(); return toast('Indiquez le prix encaissé (ex. 12 ou 12,50).', 'error') }
+    const why = $('#sl-why', m.el)
+    if (list !== null && price !== list && !why.value.trim()) { why.setAttribute('aria-invalid', 'true'); why.focus(); return toast('Le prix a été changé : indiquez pourquoi.', 'error') }
+    const payment = segValue(m.el, 'payment')
+    if (!payment) return toast('Choisissez le paiement : Espèces ou Carte.', 'error')
+    const buyer = segValue(m.el, 'buyer') || 'customer'
+    const n = count()
+    const priceNote = list !== null && price === list ? null : why.value.trim() || null
+    busy(e.currentTarget, async () => {
+      try {
+        if (reservation) {
+          await api.rpc('complete_reservation', { p_id: reservation.id, p_unit_price_cents: price, p_payment: payment, p_price_note: priceNote, p_buyer: buyer })
+        } else {
+          const q = await api.rpc('sell_stock', { p_visual_id: visualId, p_format_id: formatId, p_location_id: locationId, p_quantity: n,
+            p_unit_price_cents: price, p_buyer: buyer, p_payment: payment, p_price_note: priceNote, p_note: $('#sl-note', m.el).value.trim() || null })
+          ADM.visuals = applyQuantity(ADM.visuals, visualId, formatId, locationId, q)
+        }
+        ADM.movementVersion++
+        toast(`Vente enregistrée : ${formatPrice(price * n)} · ${PAYMENTS[payment]}`)
+        m.close(); after?.()
+      } catch (err) { toast(errMsg(err), 'error'); reloadAdmin() }
     })
   })
 }
@@ -2592,11 +2779,13 @@ function correctSheet(v, row, after) {
       <p>Quantité enregistrée : <b>${row.stock.quantity}</b>. Indiquez le nombre réellement compté.</p>
       ${stockReserved(row.stock.id) ? html`<p class="hint">${icon('bookmark')} ${stockReserved(row.stock.id)} exemplaire(s) réservé(s) ici : la quantité ne peut pas descendre en dessous (annulez d’abord une réservation si besoin).</p>` : ''}
       ${stepperHtml('qty', row.stock.quantity, { min: stockReserved(row.stock.id), size: 'lg', label: 'Quantité comptée' })}
-      <div class="field"><label for="cs-note">Commentaire (facultatif)</label><input class="input" id="cs-note" placeholder="Ex. inventaire du 1er décembre"></div></div>`,
+      <div class="field"><label for="cs-note">Motif (obligatoire si la quantité baisse)</label><input class="input" id="cs-note" maxlength="300" placeholder="Ex. inventaire du 1er décembre, erreur de saisie"></div></div>`,
     footer: html`<button class="btn btn-primary lg block" data-ok>Enregistrer la correction</button>` })
   $('[data-ok]', m.el).addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const qn = stepperValue(m.el, 'qty')
     if (qn === row.stock.quantity) return m.close()
+    const note = $('#cs-note', m.el)
+    if (qn < row.stock.quantity && !note.value.trim()) { note.setAttribute('aria-invalid', 'true'); note.focus(); return toast('La quantité baisse sans vente : indiquez le motif.', 'error') }
     try {
       const q = await api.rpc('set_stock_quantity', { p_visual_id: v.id, p_format_id: row.format.id, p_location_id: row.location.id, p_quantity: qn, p_note: $('#cs-note', m.el).value || null })
       ADM.visuals = applyQuantity(ADM.visuals, v.id, row.format.id, row.location.id, q)
@@ -2645,9 +2834,42 @@ function movementList(moves, { showVisual = true } = {}) {
     <div class="what grow">
       ${showVisual ? html`<a href="${A(`/affiche/${m.visual_id}`)}">${m.film_title} <span class="mono xs muted">${m.visual_ref}</span></a>` : ''}
       <p style="color:var(--ink-2)"><b>${REASONS[m.reason]}</b> · ${m.format_label} · ${m.location_name}</p>
+      ${saleLine(m)}
       ${m.note ? html`<p class="muted" style="font-style:italic">« ${m.note} »</p>` : ''}
       <p class="xs" style="color:var(--ink-4);margin-top:2px">${fmtTime(m.created_at)} · stock ${m.quantity_before} → ${m.quantity_after} · ${m.actor_name}</p>
+      ${reviewLine(m)}
     </div></li>`)}</ul></section>`)}</div>`
+}
+const saleOf = (m) => (Array.isArray(m.sale) ? m.sale[0] : m.sale) || null
+/** Montant d'une vente : affiché au principal seulement (les autres comptes ne le reçoivent jamais). */
+function saleLine(m) {
+  const s = m.reason === 'sale' && isOwner() ? saleOf(m) : null
+  if (!s) return ''
+  const changed = priceChanged(s)
+  return html`<p class="sale-line ${changed ? 'changed' : ''}"><b>${s.quantity > 1 ? `${s.quantity} × ${formatPrice(s.unit_price_cents)} = ` : ''}${formatPrice(s.total_cents)}</b>
+    · ${PAYMENTS[s.payment]} · ${BUYERS[s.buyer]}${changed ? html` · <span class="was">prix prévu ${formatPrice(s.list_price_cents)}</span>` : ''}</p>
+    ${s.price_note ? html`<p class="sale-why">${icon('tag')} Prix : « ${s.price_note} »</p>` : ''}`
+}
+/** Sortie sans vente : à vérifier par le principal (bouton), ou vérifiée par qui. */
+function reviewLine(m) {
+  if (!isOwner() || !isExitWithoutSale(m)) return ''
+  if (m.reviewed_at) return html`<p class="xs" style="color:var(--ink-4)">${icon('check')} Vérifiée${m.reviewed_by_name ? ` · ${m.reviewed_by_name}` : ''}</p>`
+  return html`<div class="row" style="gap:8px;margin-top:6px"><span class="badge full">À vérifier</span><button class="btn btn-secondary sm" data-review="${m.id}">${icon('check')} Vérifié</button></div>`
+}
+/** Bouton « Vérifié » dans une liste de mouvements (principal). */
+function bindReview(root, after) {
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-review]')
+    if (!b) return
+    busy(b, async () => {
+      try {
+        await api.rpc('review_movements', { p_ids: [Number(b.dataset.review)] })
+        ADM.toReview = Math.max(0, ADM.toReview - 1); updateResaBadge()
+        toast('Sortie marquée comme vérifiée.')
+        after?.()
+      } catch (err) { toast(errMsg(err), 'error') }
+    })
+  })
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -2657,6 +2879,7 @@ ADMIN_PAGES.dashboard = async (page) => {
   setHTML(page, html`${pageHead('Tableau de bord', fmtDay(new Date()) + ' · ' + brandNames(ADM.settings).full)}
     <div class="stats" data-stats></div>
     <div data-todo></div>
+    <div data-cash></div>
     <div data-binder style="margin-top:14px"></div>
     <a class="big-add" href="${A('/ajouter')}">${icon('plus')} Ajouter une affiche</a>
     <section class="section"><div class="section-title"><h2>Recherche rapide</h2></div>
@@ -2699,7 +2922,7 @@ ADMIN_PAGES.dashboard = async (page) => {
     if (version === ADM.movementVersion) return
     version = ADM.movementVersion
     try {
-      const moves = await api.movements({ limit: 8 })
+      const moves = await api.movements({ limit: 8, withSales: isOwner() })
       setHTML($('[data-moves]', page), moves.length ? movementList(moves) : html`<div class="empty"><div class="ico">${icon('history')}</div><h3>Aucun mouvement</h3><p>Les entrées, ventes et corrections apparaîtront ici.</p></div>`)
     } catch (e) { setHTML($('[data-moves]', page), html`<div class="alert error">${errMsg(e)}</div>`) }
   }
@@ -2712,7 +2935,21 @@ ADMIN_PAGES.dashboard = async (page) => {
       ${add ? html`<a class="todo-card" style="margin-top:${toRemove.length ? 12 : 0}px" href="${A('/catalogue-papier')}">${icon('book')}<span class="grow">Classeur : ${plural(toAdd.length, 'page')} à imprimer et ajouter</span>${icon('chevR')}</a>` : ''}`)
   }
   bindBinderActions($('[data-binder]', page), () => drawBinder())
-  const refresh = () => { drawStats(); drawTodo(); drawBinder(); drawResults(); drawMoves() }
+  // Principal : sorties sans vente à vérifier + encaissé du jour
+  let cashSeq = 0
+  const drawCash = async () => {
+    if (!isOwner()) return
+    const id = ++cashSeq
+    let today = null
+    try { const p = cashPeriod('today'); today = salesSummary(await api.sales({ from: parisMidnightIso(p.from), to: parisMidnightIso(p.to) })) } catch { /* affiché sans le total */ }
+    if (id !== cashSeq) return
+    const n = ADM.toReview
+    setHTML($('[data-cash]', page), html`${n ? html`<a class="todo-card" style="margin-top:14px" href="${A('/caisse')}">${icon('alert')}<span class="grow">${plural(n, 'sortie sans vente', 'sorties sans vente')} à vérifier</span>${icon('chevR')}</a>` : ''}
+      ${today ? html`<a class="card list-link cash-today" style="margin-top:14px" href="${A('/caisse')}"><span class="ico">${icon('wallet')}</span><span class="grow"><b>Encaissé aujourd’hui : ${formatPrice(today.total)}</b><br>
+        <span class="muted small">${plural(today.copies, 'affiche vendue', 'affiches vendues')} · espèces ${formatPrice(today.cash)} · carte ${formatPrice(today.card)}</span></span>${icon('chevR')}</a>` : ''}`)
+  }
+  const refresh = () => { drawStats(); drawTodo(); drawCash(); drawBinder(); drawResults(); drawMoves() }
+  bindReview($('[data-moves]', page), () => { ADM.movementVersion++; refresh() })
   bindStockControls(page, refresh)
   ADM.refreshView = refresh
   refresh()
@@ -2830,7 +3067,7 @@ ADMIN_PAGES.visual = async (page, { id }) => {
             ${f.overview ? html`<p style="margin-top:8px;color:var(--ink-2);line-height:1.6">${f.overview}</p>` : ''}</div></section>` : ''}
           <section><div class="section-title"><h2 style="font-size:21px">Historique</h2><a class="link small" href="${A(`/historique?q=${encodeURIComponent(v.reference_code)}`)}">Tout voir</a></div><div data-moves><span class="spinner"></span></div></section>
         </div></div>`)
-    api.movements({ visualId: v.id, limit: 30 }).then((m) => { const box = $('[data-moves]', page); if (box) setHTML(box, m.length ? movementList(m, { showVisual: false }) : html`<p class="muted small">Aucun mouvement.</p>`) }).catch(() => {})
+    api.movements({ visualId: v.id, limit: 30, withSales: isOwner() }).then((m) => { const box = $('[data-moves]', page); if (box) setHTML(box, m.length ? movementList(m, { showVisual: false }) : html`<p class="muted small">Aucun mouvement.</p>`) }).catch(() => {})
 
     $('[data-act="zoom"]', page).onclick = () => lightbox(img.visual(v, 'original'), v.label || f.title)
     $('[data-act="add"]', page).onclick = () => addStockSheet(v, {}, draw)
@@ -2897,6 +3134,7 @@ ADMIN_PAGES.visual = async (page, { id }) => {
     }
   }
   bindStockControls(page, draw)
+  bindReview(page, () => { ADM.movementVersion++; draw() })
   bindResaActions(page, draw)
   bindBinderActions(page, draw)
   ADM.refreshView = draw
@@ -2993,7 +3231,7 @@ ADMIN_PAGES.history = async (page) => {
     <div class="row" style="justify-content:center;margin-top:18px"><button class="btn btn-secondary hidden" data-more>Charger les mouvements plus anciens</button></div>`)
   let items = [], seq = 0
   const since = (p) => { if (p === 'all') return undefined; const d = new Date(); if (p === 'today') { d.setHours(0, 0, 0, 0); return d } return new Date(Date.now() - (p === '7d' ? 7 : 30) * 864e5) }
-  const query = (beforeId) => api.movements({ text: $('[data-q]', page).value, reason: $('[data-reason]', page).value || undefined, locationId: $('[data-loc]', page).value || undefined, since: since(segValue(page, 'period')), beforeId, limit: 50 })
+  const query = (beforeId) => api.movements({ withSales: isOwner(), text: $('[data-q]', page).value, reason: $('[data-reason]', page).value || undefined, locationId: $('[data-loc]', page).value || undefined, since: since(segValue(page, 'period')), beforeId, limit: 50 })
   const draw = () => setHTML($('[data-list]', page), items.length ? movementList(items) : html`<div class="empty"><div class="ico">${icon('history')}</div><h3>Aucun mouvement</h3><p>Aucun mouvement ne correspond à ces critères.</p></div>`)
   const load = async () => {
     const id = ++seq
@@ -3006,7 +3244,98 @@ ADMIN_PAGES.history = async (page) => {
   $('[data-loc]', page).onchange = load
   $('[data-seg="period"]', page).addEventListener('change', load)
   $('[data-more]', page).onclick = (e) => busy(e.currentTarget, async () => { try { const r = await query(items.at(-1).id); items = items.concat(r); draw(); $('[data-more]', page).classList.toggle('hidden', r.length < 50) } catch (err) { toast(errMsg(err), 'error') } })
+  bindReview(page, load)
   ADM.refreshView = load
+  load()
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   N bis. CAISSE (administrateur principal uniquement)
+   Les montants ne sont lisibles que par le principal : la base de données
+   ne renvoie aucune ligne de vente aux autres comptes (règle RLS).
+   ═══════════════════════════════════════════════════════════════════════ */
+const SALE_WHEN = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+ADMIN_PAGES.cash = async (page) => {
+  const periods = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['7d', '7 jours'], ['month', 'Ce mois'], ['lastmonth', 'Mois dernier'], ['all', 'Tout']]
+  const start = periods.some(([k]) => k === qs().get('periode')) ? qs().get('periode') : 'today'
+  setHTML(page, html`${pageHead('Caisse', 'Montants encaissés par l’application. Visible uniquement par l’administrateur principal.')}
+    <div data-review-box></div>
+    <div class="row between wrap" style="gap:10px;margin-top:6px">${segHtml('period', start, periods, 'wrap-seg')}
+      <button class="btn btn-secondary" data-csv>${icon('download')} Exporter (Excel)</button></div>
+    <div data-sum style="margin-top:18px"><span class="spinner"></span></div>`)
+  let sales = []
+  const drawReview = async () => {
+    const box = $('[data-review-box]', page)
+    try {
+      const moves = await api.movements({ toReview: true, limit: 100 })
+      ADM.toReview = moves.length; updateResaBadge()
+      setHTML(box, moves.length ? html`<section class="card review-card" style="margin-bottom:22px">
+        <div class="section-title" style="margin:0 0 6px"><h2 style="font-size:20px">${icon('alert')} ${plural(moves.length, 'sortie sans vente', 'sorties sans vente')} à vérifier</h2>
+          ${moves.length > 1 ? html`<button class="btn btn-secondary sm" data-review-all>${icon('check')} Tout marquer comme vérifié</button>` : ''}</div>
+        <p class="muted small" style="margin-bottom:10px">Affiches retirées du stock sans être vendues (abîmée, correction, réservation interne, autre) par un autre compte. Vérifiez le motif, puis validez.</p>
+        ${movementList(moves)}</section>` : '')
+      const all = $('[data-review-all]', box)
+      if (all) all.onclick = (e) => busy(e.currentTarget, async () => {
+        try { const n = await api.rpc('review_movements', { p_ids: moves.map((m) => m.id) }); toast(`${plural(n, 'sortie vérifiée', 'sorties vérifiées')}.`); drawReview() } catch (err) { toast(errMsg(err), 'error') }
+      })
+    } catch (e) { setHTML(box, html`<div class="alert error">${errMsg(e)}</div>`) }
+  }
+  bindReview($('[data-review-box]', page), drawReview)
+
+  let seq = 0
+  const load = async () => {
+    const id = ++seq
+    const key = segValue(page, 'period') || 'today'
+    const p = cashPeriod(key)
+    const box = $('[data-sum]', page)
+    setHTML(box, html`<span class="spinner"></span>`)
+    try {
+      const r = await api.sales({ from: p.from && parisMidnightIso(p.from), to: p.to && parisMidnightIso(p.to) })
+      if (id !== seq) return
+      sales = r
+      const t = salesSummary(sales)
+      const tile = (ic, value, label, extra = '') => html`<div class="card stat ${extra}">${icon(ic)}<b>${value}</b><span>${label}</span></div>`
+      setHTML(box, html`<p class="eyebrow" style="margin-bottom:10px">${p.label}</p>
+        <div class="stats cash-stats">
+          ${tile('wallet', formatPrice(t.total), 'Total encaissé', 'cash-main')}
+          ${tile('banknote', formatPrice(t.cash), 'Espèces')}
+          ${tile('card', formatPrice(t.card), 'Carte')}
+          ${tile('layers', t.copies.toLocaleString('fr-FR'), `${t.copies > 1 ? 'Affiches vendues' : 'Affiche vendue'} (${plural(t.count, 'vente')})`)}
+        </div>
+        <div class="grid2" style="gap:12px;margin-top:12px">
+          <div class="card" style="padding:14px 16px"><b>Ventes à des employés</b><p class="muted small">${t.employeeCount ? `${plural(t.employeeCount, 'affiche')} · ${formatPrice(t.employee)}` : 'Aucune'}</p></div>
+          <div class="card ${t.changed ? 'gap-on' : ''}" style="padding:14px 16px"><b>Prix modifiés à la vente</b><p class="muted small">${t.changed ? `${plural(t.changed, 'vente')} · ${t.gap >= 0 ? `${formatPrice(t.gap)} de moins que le prix prévu` : `${formatPrice(-t.gap)} de plus que le prix prévu`}` : 'Aucun'}</p></div>
+        </div>
+        ${t.bySeller.length ? html`<section class="section"><div class="section-title"><h2 style="font-size:20px">Par vendeur</h2></div>
+          <div class="card divide">${t.bySeller.map((s) => html`<div class="row between" style="padding:12px 16px"><span><b>${s.name}</b><br><span class="muted small">${plural(s.copies, 'affiche')}${s.changed ? ` · ${plural(s.changed, 'prix modifié', 'prix modifiés')}` : ''}</span></span><b>${formatPrice(s.total)}</b></div>`)}</div></section>` : ''}
+        <section class="section"><div class="section-title"><h2 style="font-size:20px">Détail des ventes</h2></div>
+          ${sales.length ? html`<div class="card divide sales-list">${sales.map((s) => {
+            const mv = s.movement || {}
+            const changed = priceChanged(s)
+            return html`<div class="sale-row ${changed ? 'changed' : ''}"><div class="grow">
+              <a href="${A(`/affiche/${mv.visual_id}`)}"><b>${mv.film_title || 'Affiche'}</b></a> <span class="mono xs muted">${mv.visual_ref || ''}</span>
+              <p class="muted small">${SALE_WHEN.format(new Date(s.created_at))} · ${mv.format_label || ''} · ${BUYERS[s.buyer]} · ${PAYMENTS[s.payment]} · ${mv.actor_name || ''}</p>
+              ${changed ? html`<p class="sale-why">${icon('tag')} Prix prévu ${formatPrice(s.list_price_cents)}${s.price_note ? ` : « ${s.price_note} »` : ''}</p>` : s.price_note ? html`<p class="sale-why">${icon('tag')} « ${s.price_note} »</p>` : ''}
+              ${mv.note ? html`<p class="muted xs" style="font-style:italic">« ${mv.note} »</p>` : ''}
+            </div><div class="amount"><b>${formatPrice(s.total_cents)}</b>${s.quantity > 1 ? html`<span class="xs muted">${s.quantity} × ${formatPrice(s.unit_price_cents)}</span>` : ''}</div></div>`
+          })}</div>` : html`<div class="empty"><div class="ico">${icon('wallet')}</div><h3>Aucune vente</h3><p>Aucune vente enregistrée sur cette période.</p></div>`}</section>`)
+    } catch (e) { if (id === seq) setHTML(box, html`<div class="alert error">${errMsg(e)}</div>`) }
+  }
+  $('[data-seg="period"]', page).addEventListener('change', () => {
+    const u = new URL(location.href); u.searchParams.set('periode', segValue(page, 'period')); history.replaceState(history.state, '', u)
+    load()
+  })
+  $('[data-csv]', page).onclick = () => {
+    if (!sales.length) return toast('Aucune vente sur cette période.', 'error')
+    const blob = new Blob([salesCsv(sales)], { type: 'text/csv;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `ventes-${cashPeriod(segValue(page, 'period')).from || 'debut'}.csv`
+    document.body.append(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  }
+  ADM.refreshView = () => { drawReview(); load() }
+  drawReview()
   load()
 }
 /* ═══════════════════════════════════════════════════════════════════════
@@ -3083,10 +3412,8 @@ function bindResaActions(root, after) {
     if (act === 'notified') return rpc('update_reservation', { p_id: r.id, p: { notified: true } }, 'Client prévenu : noté.')
     if (act === 'reminded') return rpc('update_reservation', { p_id: r.id, p: { reminded: true } }, 'Rappel noté.')
     if (act === 'sell') {
-      const f = ADM.formats.find((x) => x.id === r.format_id), l = ADM.locations.find((x) => x.id === r.location_id)
-      if (!(await confirmDialog({ title: 'Le client a retiré son affiche ?', confirmLabel: 'Enregistrer la vente',
-        message: html`<p>Vente de <b>${plural(r.quantity, 'exemplaire')}</b> (${f?.label} · ${l?.name}) pour la réservation ${resaLabel(r)}. L’historique indiquera seulement le numéro de réservation.</p>` }))) return
-      return rpc('complete_reservation', { p_id: r.id }, `Réservation ${resaLabel(r)} : vente enregistrée.`)
+      // Même écran que pour une vente : prix (modifiable avec motif), client / employé, espèces / carte.
+      return saleSheet({ visualId: r.visual_id, formatId: r.format_id, locationId: r.location_id, qty: r.quantity, reservation: r }, () => resaRefresh(after))
     }
     if (act === 'cancel') {
       if (!(await confirmDialog({ title: 'Annuler la réservation ?', danger: true, confirmLabel: 'Annuler la réservation',
@@ -4323,13 +4650,13 @@ async function mountMfaCard(box, owner) {
    Disparaît dès que supabase/04_retirer_remise_a_zero.sql a été exécuté. */
 const RESET_SCOPES = {
   history: { title: 'Effacer l’historique', btn: 'Effacer l’historique', icon: 'history',
-    removes: ['Tout l’historique des mouvements (ventes, réservations, corrections, déplacements)'],
+    removes: ['Tout l’historique des mouvements (ventes, réservations, corrections, déplacements) et les montants encaissés (Caisse)'],
     keeps: ['Les affiches et leurs quantités en stock', 'Les réglages, formats, prix, emplacements et administrateurs'] },
   stock: { title: 'Vider le stock', btn: 'Vider le stock', icon: 'box',
-    removes: ['Toutes les quantités, remises à 0 dans chaque emplacement', 'Toutes les réservations clients', 'Tout l’historique des mouvements'],
+    removes: ['Toutes les quantités, remises à 0 dans chaque emplacement', 'Toutes les réservations clients', 'Tout l’historique des mouvements et les montants encaissés'],
     keeps: ['Les fiches des affiches (elles apparaîtront épuisées)', 'Les réglages, formats, prix, emplacements et administrateurs'] },
   all: { title: 'Tout réinitialiser', btn: 'Tout réinitialiser', icon: 'trash',
-    removes: ['Tous les films et toutes les affiches (et leurs photos)', 'Tous les stocks, prix personnalisés et réservations clients', 'Tout l’historique ; les références repartent à AF-0001'],
+    removes: ['Tous les films et toutes les affiches (et leurs photos)', 'Tous les stocks, prix personnalisés et réservations clients', 'Tout l’historique et les montants encaissés ; les références repartent à AF-0001'],
     keeps: ['Les réglages, le logo, les formats et tarifs par défaut', 'Les emplacements', 'Les comptes administrateurs'] },
 }
 async function mountResetZone(box, section) {
