@@ -1,10 +1,11 @@
 // POST /api/notify — notifications envoyées par le serveur (clé VAPID privée côté serveur uniquement).
 //   { type: 'sales' } : après une vente, prévient l'administrateur principal (ventes des 15 dernières minutes
 //                       pas encore signalées ; chaque vente n'est signalée qu'une fois) ;
-//   { type: 'test' }  : notification d'essai sur MES appareils.
+//   { type: 'test' }  : notification d'essai sur MES appareils ;
+//   { type: 'reservations-test' } : (principal) le rappel « clients à prévenir » d'aujourd'hui, sur MES appareils seulement.
 // Réservé aux administrateurs actifs (double authentification comprise).
-import { getUser, handleError, HttpError, json, readJson, requireAdmin, selectAsService } from './_lib/supabase.js'
-import { flushSales, pushSubject, sendAll, vapidKeys } from './_lib/notify.js'
+import { getUser, handleError, HttpError, json, readJson, requireAdmin, requireOwner, selectAsService } from './_lib/supabase.js'
+import { flushSales, pushSubject, reservationMessage, reservationsToNotify, sendAll, vapidKeys } from './_lib/notify.js'
 
 export async function POST(request) {
   try {
@@ -17,6 +18,14 @@ export async function POST(request) {
       const subs = await selectAsService(`push_subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=endpoint,p256dh,auth,user_id`)
       const sent = await sendAll(subs, { title: 'Notifications activées', body: 'Cet appareil recevra les alertes d’Affiches Le Lido.', url: '/espace-interne/reglages', tag: 'test' }, subject)
       return json({ ok: true, sent })
+    }
+    if (body.type === 'reservations-test') {
+      const { user } = await requireOwner(request)
+      const rows = await selectAsService('reservations?status=eq.active&notified_at=is.null&select=id,number,status,notified_at,created_at,visual:poster_visuals(available_from,reference_code,film:films(title))')
+      const due = reservationsToNotify(rows)
+      const subs = await selectAsService(`push_subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=endpoint,p256dh,auth,user_id`)
+      const msg = due.length ? reservationMessage(due) : { title: 'Aucun client à prévenir', body: 'Le rappel du jour serait vide : rien à faire pour le moment.', url: '/espace-interne/reservations', tag: 'resa-daily' }
+      return json({ ok: true, due: due.length, sent: await sendAll(subs, msg, subject) })
     }
     if (body.type === 'sales') return json({ ok: true, ...(await flushSales({ subject, maxAgeMinutes: 15 })) })
     throw new HttpError(400, 'Type de notification inconnu.')

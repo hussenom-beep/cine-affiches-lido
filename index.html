@@ -422,6 +422,9 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .notif-what { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .notif-what .icon { width: 16px; height: 16px; color: var(--gold-600); vertical-align: -3px; }
 .install-box { border: 1px dashed var(--line-2); border-radius: 16px; padding: 14px; display: grid; gap: 10px; background: var(--surface-2); }
+.notify-hour { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.notify-hour .grow { flex: 1 1 220px; }
+.notify-hour .select { width: auto; min-width: 96px; }
 .key-line .input { font-size: 12.5px; height: 42px; }
 .key-line p { margin-bottom: 4px; }
 .alert.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
@@ -2650,6 +2653,10 @@ const ANDROID_STEPS = [
 ]
 const stepsHtml = (steps) => html`<ol class="tuto">${steps.map(([ic, t]) => html`<li><span class="n">${icon(ic)}</span><span>${raw(t)}</span></li>`)}</ol>`
 
+const NOTIFY_HOURS = Array.from({ length: 17 }, (_, i) => i + 6)   // de 6 h à 22 h
+const notifyHour = () => (Number.isInteger(ADM.settings?.reservation_notify_hour) ? ADM.settings.reservation_notify_hour : 9)
+const notifyHourText = () => `vers ${notifyHour()} h`
+
 /** Carte « Notifications » des Réglages : s'adapte à l'appareil (iPhone, Android, ordinateur). */
 async function mountNotifCard(box, owner) {
   const draw = async () => {
@@ -2663,7 +2670,7 @@ async function mountNotifCard(box, owner) {
     const others = mine.filter((m) => m.endpoint !== sub?.endpoint)
     const what = html`<ul class="muted small notif-what">
       ${owner ? html`<li>${icon('wallet')} <b>Chaque vente</b> : montant, espèces ou carte, prix modifié éventuel.</li>` : ''}
-      <li>${icon('bell')} <b>Clients à prévenir</b> : chaque matin, tant que personne n’a touché « Client prévenu ».</li></ul>`
+      <li>${icon('bell')} <b>Clients à prévenir</b> : chaque jour ${notifyHourText()}, tant que personne n’a touché « Client prévenu ».</li></ul>`
     let body
     if (!key) {
       body = owner ? html`${what}<div class="alert warn">${icon('info')} Les notifications ne sont pas encore préparées sur le serveur (à faire une seule fois).</div>
@@ -2683,7 +2690,7 @@ async function mountNotifCard(box, owner) {
       body = html`<div class="alert ok">${icon('checkCircle')} Activées sur cet appareil (${row.device || device.label()}).</div>
         <div class="stack tight" style="margin-top:4px">
           ${owner ? switchHtml('notify_sales', row.notify_sales, 'Chaque vente', 'Montant, paiement et prix modifié.') : ''}
-          ${switchHtml('notify_reservations', row.notify_reservations, 'Clients à prévenir', 'Chaque matin, tant que ce n’est pas fait.')}</div>
+          ${switchHtml('notify_reservations', row.notify_reservations, 'Clients à prévenir', `Chaque jour ${notifyHourText()}, tant que ce n’est pas fait.`)}</div>
         <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn btn-secondary sm" data-act="test">${icon('bell')} Envoyer un essai</button>
           <button class="btn btn-ghost sm" data-act="off">${icon('ban')} Désactiver sur cet appareil</button></div>`
     } else {
@@ -2698,7 +2705,12 @@ async function mountNotifCard(box, owner) {
     setHTML(box, html`<section class="card pad stack" data-notif>
       <div class="row between"><h2 style="font-size:20px">${icon('bell')} Notifications</h2>${standalone ? html`<span class="badge ok">Appli installée</span>` : ''}</div>
       ${body}
-      ${others.length ? html`<p class="muted xs">Aussi activées sur : ${others.map((o) => o.device || 'un autre appareil').join(' · ')}</p>` : ''}</section>`)
+      ${others.length ? html`<p class="muted xs">Aussi activées sur : ${others.map((o) => o.device || 'un autre appareil').join(' · ')}</p>` : ''}
+      ${owner && key ? html`<div class="notify-hour">
+        <div class="grow"><label for="nt-hour"><b>Heure du rappel « clients à prévenir »</b></label>
+          <p class="hint">Pour tous les administrateurs. Le rappel arrive dans l’heure qui suit (heure de Paris).</p></div>
+        <select class="select" id="nt-hour" name="reservation_notify_hour" aria-label="Heure du rappel">${NOTIFY_HOURS.map((h) => html`<option value="${h}" ${attr(h === notifyHour(), 'selected')}>${h} h</option>`)}</select>
+        ${row ? html`<button class="btn btn-ghost sm" data-act="resa-test" type="button">${icon('bell')} Voir le rappel du jour sur cet appareil</button>` : ''}</div>` : ''}</section>`)
   }
   ADM.refreshNotif = () => { if (box.isConnected) draw() }
   box.addEventListener('click', async (e) => {
@@ -2706,6 +2718,12 @@ async function mountNotifCard(box, owner) {
     if (!b) return
     const act = b.dataset.act
     if (act === 'setup') return vapidSetupDialog()
+    if (act === 'resa-test') {
+      return busy(b, async () => {
+        try { const r = await api.server('/api/notify', { method: 'POST', body: { type: 'reservations-test' } }); toast(r.sent ? (r.due ? `Rappel envoyé : ${plural(r.due, 'client')} à prévenir.` : 'Envoyé : aucun client à prévenir aujourd’hui.') : 'Aucun envoi : désactivez puis réactivez les notifications.', r.sent ? 'success' : 'error') }
+        catch (err) { toast(errMsg(err), 'error') }
+      })
+    }
     if (act === 'install' && PWA.installEvent) {
       const ev = PWA.installEvent; PWA.installEvent = null
       await ev.prompt(); await ev.userChoice.catch(() => null); return draw()
@@ -2721,6 +2739,15 @@ async function mountNotifCard(box, owner) {
   })
   box.addEventListener('change', async (e) => {
     const n = e.target.name
+    if (n === 'reservation_notify_hour') {
+      const h = Number(e.target.value)
+      try {
+        await api.update('app_settings', { id: true }, { reservation_notify_hour: h })
+        ADM.settings = { ...ADM.settings, reservation_notify_hour: h }
+        toast(`Rappel des réservations : chaque jour à ${h} h.`)
+      } catch (err) { toast(errMsg(err), 'error') }
+      return draw()
+    }
     if (n !== 'notify_sales' && n !== 'notify_reservations') return
     const sub = await currentPushSubscription()
     if (!sub) return draw()

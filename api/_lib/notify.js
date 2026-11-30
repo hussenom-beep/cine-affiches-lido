@@ -9,6 +9,15 @@ export const euro = (c) => EURO.format((c || 0) / 100)
 const PAY = { cash: 'Espèces', card: 'Carte' }
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
 export const parisDay = (d = new Date()) => PARIS_DAY.format(new Date(d))
+const PARIS_HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', hourCycle: 'h23' })
+export const parisHour = (d = new Date()) => Number(PARIS_HOUR.format(new Date(d))) % 24
+
+/** Marque le rappel du jour comme envoyé ; false s'il l'était déjà (deux appels simultanés : un seul gagne). */
+export async function claimDailyReminder(day) {
+  const rows = await rest('PATCH', `app_settings?or=(reservation_notified_on.is.null,reservation_notified_on.lt.${day})&select=reservation_notified_on`,
+    { reservation_notified_on: day }, 'return=representation')
+  return Array.isArray(rows) && rows.length > 0
+}
 
 export function pushSubject(request) {
   const s = env('VAPID_SUBJECT')
