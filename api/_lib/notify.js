@@ -1,0 +1,115 @@
+// Notifications des administrateurs : ventes (principal) et clients à prévenir (tous).
+// Lecture des appareils avec la clé serveur, APRÈS contrôle des droits par l'appelant.
+// Les messages ne contiennent jamais le nom ni le téléphone d'un client (écran verrouillé).
+import { env, keyHeaders, selectAsService, serviceKey, siteOrigin, supabaseUrl } from './supabase.js'
+import { PUSH_HOST, sendPush, vapidKeys } from './webpush.js'
+
+const EURO = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
+export const euro = (c) => EURO.format((c || 0) / 100)
+const PAY = { cash: 'Espèces', card: 'Carte' }
+const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
+export const parisDay = (d = new Date()) => PARIS_DAY.format(new Date(d))
+
+export function pushSubject(request) {
+  const s = env('VAPID_SUBJECT')
+  if (s && /^(mailto:|https:\/\/)/.test(s)) return s
+  const origin = siteOrigin(request)
+  return origin.startsWith('https://') ? origin : 'https://affiches-le-lido.invalid'
+}
+
+async function rest(method, path, body, prefer) {
+  const res = await fetch(`${supabaseUrl()}/rest/v1/${path}`, {
+    method,
+    headers: { ...keyHeaders(serviceKey()), 'content-type': 'application/json', ...(prefer ? { prefer } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(`Supabase ${res.status} ${data?.message || ''}`)
+  return data
+}
+
+/** Appareils à notifier. kind : 'sales' (principaux actifs) | 'reservations' (administrateurs actifs). */
+export async function subscriptionsFor(kind) {
+  const base = 'push_subscriptions?select=endpoint,p256dh,auth,user_id,admin_profiles!inner(role,status)&admin_profiles.status=eq.active'
+  if (kind === 'sales') return selectAsService(`${base}&notify_sales=is.true&admin_profiles.role=eq.owner`)
+  return selectAsService(`${base}&notify_reservations=is.true`)
+}
+
+/** Envoie à une liste d'appareils ; retire ceux qui se sont désabonnés. */
+export async function sendAll(subs, message, subject) {
+  let sent = 0
+  for (const s of subs || []) {
+    if (!PUSH_HOST.test(s.endpoint)) continue
+    const r = await sendPush(s, message, { subject, urgency: message.urgency || 'normal' })
+    if (r.ok) sent++
+    else if (r.gone) await rest('DELETE', `push_subscriptions?endpoint=eq.${encodeURIComponent(s.endpoint)}`).catch(() => {})
+    else console.warn('[notify] envoi refusé', r.status, new URL(s.endpoint).host)
+  }
+  return sent
+}
+
+export function saleMessage(sale, mv) {
+  const changed = sale.list_price_cents !== null && sale.list_price_cents !== undefined && sale.unit_price_cents !== sale.list_price_cents
+  const lines = [
+    `${mv?.film_title || 'Affiche'}${mv?.visual_ref ? ` (${mv.visual_ref})` : ''} · ${sale.quantity > 1 ? `${sale.quantity} × ` : ''}${mv?.format_label || ''}`,
+    `${sale.buyer === 'employee' ? 'Vente employé · ' : ''}${mv?.actor_name ? `par ${mv.actor_name}` : ''}`.trim(),
+  ]
+  if (changed) lines.push(`Prix modifié (prévu ${euro(sale.list_price_cents)})${sale.price_note ? ` : « ${sale.price_note} »` : ''}`)
+  return {
+    title: `${changed ? '⚠️ ' : ''}Vente : ${euro(sale.total_cents)} · ${PAY[sale.payment] || ''}`,
+    body: lines.filter(Boolean).join('\n'),
+    url: '/espace-interne/caisse',
+    tag: `sale-${sale.movement_id}`,
+  }
+}
+
+/**
+ * Réserve (une seule fois) les ventes pas encore signalées, puis les envoie au principal.
+ * maxAgeMinutes : uniquement les ventes récentes (après une vente) ; null : toutes (envoi quotidien → résumé).
+ */
+export async function flushSales({ subject, maxAgeMinutes = 15, summary = false } = {}) {
+  let filter = 'notified_at=is.null'
+  if (maxAgeMinutes) filter += `&created_at=gte.${encodeURIComponent(new Date(Date.now() - maxAgeMinutes * 60_000).toISOString())}`
+  // « Réservation » atomique : deux appels simultanés ne peuvent pas envoyer deux fois la même vente.
+  const sales = await rest('PATCH', `sales?${filter}&select=*`, { notified_at: new Date().toISOString() }, 'return=representation')
+  if (!sales?.length) return { sales: 0, sent: 0 }
+  const subs = await subscriptionsFor('sales')
+  if (!subs?.length) return { sales: sales.length, sent: 0 }
+  const ids = sales.map((s) => s.movement_id).join(',')
+  const moves = await selectAsService(`stock_movements?id=in.(${ids})&select=id,film_title,visual_ref,format_label,actor_id,actor_name`)
+  const byId = new Map((moves || []).map((m) => [m.id, m]))
+  let sent = 0
+  if (summary) {
+    const total = sales.reduce((t, s) => t + s.total_cents, 0)
+    sent = await sendAll(subs, { title: `${sales.length} vente${sales.length > 1 ? 's' : ''} sans notification`,
+      body: `Total ${euro(total)} · détail dans Caisse.`, url: '/espace-interne/caisse', tag: 'sales-summary' }, subject)
+    return { sales: sales.length, sent }
+  }
+  for (const sale of sales) {
+    const mv = byId.get(sale.movement_id)
+    // Le vendeur n'est pas notifié de sa propre vente
+    sent += await sendAll(subs.filter((s) => s.user_id !== mv?.actor_id), saleMessage(sale, mv), subject)
+  }
+  return { sales: sales.length, sent }
+}
+
+/** Réservations dont l'affiche est disponible et dont le client n'a pas encore été prévenu. */
+export function reservationsToNotify(rows, today = parisDay()) {
+  return (rows || []).filter((r) => {
+    const from = r.visual?.available_from
+    return r.status === 'active' && !r.notified_at && from && from <= today && from > parisDay(r.created_at)
+  })
+}
+
+export function reservationMessage(due) {
+  const label = (r) => `${r.visual?.film?.title || 'Affiche'} (n° ${r.number})`
+  if (due.length === 1) {
+    return { title: 'Client à prévenir', url: '/espace-interne/reservations', tag: 'resa-daily',
+      body: `${label(due[0])} : l’affiche réservée est disponible. Appelez le client puis touchez « Client prévenu ».` }
+  }
+  const names = due.slice(0, 4).map(label).join(', ') + (due.length > 4 ? '…' : '')
+  return { title: `${due.length} clients à prévenir`, url: '/espace-interne/reservations', tag: 'resa-daily',
+    body: `${names}. Appelez-les puis touchez « Client prévenu ».` }
+}
+
+export { vapidKeys }

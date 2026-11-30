@@ -414,6 +414,18 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .sale-row.changed { box-shadow: inset 3px 0 0 var(--accent); }
 .sale-row .amount { text-align: right; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sale-row a { color: inherit; text-decoration: none; }
+.tuto { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+.tuto li { display: flex; gap: 12px; align-items: flex-start; font-size: 14.5px; color: var(--ink-2); }
+.tuto .n { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--night); color: var(--gold-300); font-weight: 800; }
+.tuto .n .icon { width: 18px; height: 18px; }
+.tuto.plain .n { width: 28px; height: 28px; border-radius: 50%; font-size: 13px; }
+.notif-what { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.notif-what .icon { width: 16px; height: 16px; color: var(--gold-600); vertical-align: -3px; }
+.install-box { border: 1px dashed var(--line-2); border-radius: 16px; padding: 14px; display: grid; gap: 10px; background: var(--surface-2); }
+.key-line .input { font-size: 12.5px; height: 42px; }
+.key-line p { margin-bottom: 4px; }
+.alert.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.roles-help ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .seg.wrap-seg { flex-wrap: wrap; overflow: visible; }
 .seg.wrap-seg button { flex: 1 0 auto; }
 .cash-dates { gap: 12px; margin-top: 14px; }
@@ -1154,6 +1166,8 @@ const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+  plusSquare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
   wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
   banknote: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
   card: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
@@ -1934,6 +1948,8 @@ window.addEventListener('ca:recheck-access', () => { if (currentRoute?.area === 
 
 async function signOut(silent = false) {
   unsubscribeRealtime()
+  // Appareil partagé : on ne laisse pas les notifications de ce compte arriver après la déconnexion
+  await Promise.race([disablePush().catch(() => {}), new Promise((r) => setTimeout(r, 2500))])
   await sb.auth.signOut().catch(() => {})
   Object.assign(ADM, { profile: null, visuals: [], reservations: [], loaded: false, shell: false, refreshView: null })
   purgeDone = false
@@ -1943,6 +1959,7 @@ async function signOut(silent = false) {
 
 async function renderAdmin(route) {
   document.body.classList.remove('pub')
+  enableInstallableAdmin()
   document.title = `Administration — ${brandNames(ADM.settings || {}).full}`
   if (PUB.mounted) { PUB.mounted = false; clearInterval(PUB.timer); PUB.detail?.close() }
 
@@ -2415,9 +2432,27 @@ ADMIN_PAGES.admins = async (page) => {
       </form></div>
     <div data-list><div class="boot" style="min-height:120px"><span class="spinner"></span></div></div>
     <div class="card pad" style="margin-top:24px"><p class="eyebrow">Les deux niveaux de droits</p>
-      <div class="grid2" style="margin-top:12px">
-        <div><p style="font-weight:800">${icon('crown')} Administrateur principal</p><p class="muted small">Tout gérer : affiches, stocks, prix, emplacements, historique, PDF, réglages, comptes administrateurs, transfert du rôle principal.</p></div>
-        <div><p style="font-weight:800">${icon('users')} Administrateur</p><p class="muted small">Ajouter et modifier les affiches, gérer les stocks, emplacements et tarifs, consulter l’historique, générer les inventaires. Ne peut ni inviter ni modifier les comptes.</p></div>
+      <div class="grid2 roles-help" style="margin-top:12px">
+        <div><p style="font-weight:800">${icon('users')} Administrateur</p><ul class="muted small">
+          <li>Ajouter et modifier les affiches, les formats, les prix et les emplacements.</li>
+          <li>Vendre : prix proposé modifiable (avec motif), client ou employé, espèces ou carte.</li>
+          <li>Entrées, corrections et déplacements de stock ; sortie sans vente avec <b>motif obligatoire</b> (signalée au principal).</li>
+          <li>Réservations clients, liste de stock, catalogue papier et classeur.</li>
+          <li>Historique des mouvements, <b>sans les montants</b>.</li>
+          <li>Notification quotidienne des clients à prévenir.</li>
+          <li><b>Ne voit pas</b> la caisse ni les montants encaissés ; ne gère pas les comptes ni les réglages de la vitrine.</li></ul></div>
+        <div><p style="font-weight:800">${icon('crown')} Administrateur principal</p><ul class="muted small">
+          <li>Tout ce que fait un administrateur, plus :</li>
+          <li><b>Caisse</b> : montants encaissés, espèces / carte, prix modifiés, ventes par vendeur, export Excel ; montants dans l’historique.</li>
+          <li>Notification à chaque vente ; vérification des sorties sans vente.</li>
+          <li>Comptes : inviter, désactiver, retirer, réinitialiser la double authentification, partager ou transférer le rôle principal.</li>
+          <li>Réglages de la vitrine (nom, logo, couleur, textes), double authentification obligatoire ou non, remise à zéro de la période de test.</li></ul></div>
+      </div></div>
+    <div class="card pad" style="margin-top:14px"><p class="eyebrow">Désactiver, retirer ou annuler ?</p>
+      <div class="stack tight muted small" style="margin-top:10px">
+        <p><b>${icon('ban')} Désactiver</b> : l’accès est coupé tout de suite, mais le compte reste dans la liste. <b>Réactiver</b> le rend d’un clic, avec le même e-mail, le même mot de passe et la même double authentification. Pour une absence ou un saisonnier.</p>
+        <p><b>${icon('trash')} Retirer l’accès</b> : le compte est supprimé définitivement. Pour revenir, la personne devra être invitée de nouveau. L’historique garde son nom.</p>
+        <p><b>${icon('trash')} Annuler l’invitation</b> : pour une personne qui n’a pas encore activé son compte. Le lien reçu par e-mail ne fonctionne plus et la ligne disparaît ; une erreur d’adresse se corrige ainsi, puis on réinvite.</p>
       </div></div>`)
 
   const list = $('[data-list]', page)
@@ -2444,7 +2479,7 @@ ADMIN_PAGES.admins = async (page) => {
           ${a.status === 'active' && !self && a.role === 'admin' ? html`<button class="btn btn-primary sm" data-act="transfer">${icon('crown')} Transférer le rôle principal</button>` : ''}
           ${a.status === 'active' && !self && a.role === 'admin' ? html`<button class="btn btn-secondary sm" data-act="promote">Rendre principal aussi</button>` : ''}
           ${a.role === 'owner' && !self ? html`<button class="btn btn-secondary sm" data-act="demote">Passer administrateur</button>` : ''}
-          ${a.status !== 'disabled' && !(self && owners <= 1) ? html`<button class="btn btn-ghost sm" data-act="disable">${icon('ban')} Désactiver</button>` : ''}
+          ${a.status === 'active' && !(self && owners <= 1) ? html`<button class="btn btn-ghost sm" data-act="disable">${icon('ban')} Désactiver</button>` : ''}
           ${a.status === 'disabled' ? html`<button class="btn btn-secondary sm" data-act="enable">${icon('undo')} Réactiver</button>` : ''}
           ${!self ? html`<button class="btn btn-danger-ghost sm" data-act="remove">${icon('trash')} ${a.status === 'invited' ? 'Annuler l’invitation' : 'Retirer l’accès'}</button>` : ''}
         </div></div>`
@@ -2522,6 +2557,210 @@ ADMIN_PAGES.admins = async (page) => {
         message: html`<p>Le compte de connexion de <b>${who}</b> sera supprimé. L’historique de ses actions reste consultable. Pour une suspension temporaire, préférez « Désactiver ».</p>` }))) return
       return run(() => api.server('/api/admins', { method: 'POST', body: { action: 'remove', userId: id } }), 'Accès retiré.')
     }
+  })
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   F bis. APPLICATION SUR L'ÉCRAN D'ACCUEIL ET NOTIFICATIONS
+   • Espace interne installable (manifest + service worker /sw.js, portée /espace-interne).
+   • Notifications Web Push : la clé PUBLIQUE vient de /api/config ; la clé privée reste sur
+     le serveur (Vercel). Chaque appareil est enregistré par la fonction save_push_subscription.
+   ═══════════════════════════════════════════════════════════════════════ */
+const PWA = { installEvent: null, swReg: null }
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); PWA.installEvent = e; ADM.refreshNotif?.() })
+window.addEventListener('appinstalled', () => { PWA.installEvent = null; ADM.refreshNotif?.() })
+
+const UA = navigator.userAgent || ''
+const device = {
+  ios: /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1),
+  android: /Android/.test(UA),
+  standalone: () => safe(() => matchMedia('(display-mode: standalone)').matches, false) || navigator.standalone === true,
+  pushSupported: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  label() {
+    const os = this.ios ? (/iPad/.test(UA) || /Macintosh/.test(UA) ? 'iPad' : 'iPhone') : this.android ? 'Android' : /Windows/.test(UA) ? 'PC Windows' : /Mac/.test(UA) ? 'Mac' : /Linux/.test(UA) ? 'Linux' : 'Appareil'
+    const br = /Edg\//.test(UA) ? 'Edge' : /Firefox\//.test(UA) ? 'Firefox' : /Chrome\//.test(UA) ? 'Chrome' : /Safari\//.test(UA) ? 'Safari' : ''
+    return `${os}${br && !this.ios ? ` · ${br}` : ''}${this.standalone() ? ' · appli' : ''}`
+  },
+}
+
+/** Rend l'espace interne installable (la vitrine publique, elle, ne propose pas d'installation). */
+function enableInstallableAdmin() {
+  if (!$('link[rel="manifest"]')) {
+    document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">'
+      + '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
+      + '<meta name="apple-mobile-web-app-title" content="Affiches Lido"><meta name="apple-mobile-web-app-status-bar-style" content="black">')
+  }
+  if ('serviceWorker' in navigator && !PWA.swReg) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/espace-interne' }).then((r) => { PWA.swReg = r }).catch((e) => console.warn('Service worker', e))
+  }
+}
+
+const b64uToBytes = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)) }
+const bytesToB64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const sameKey = (a, b) => { if (!a || !b) return false; const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]) }
+
+async function swRegistration() {
+  enableInstallableAdmin()
+  return PWA.swReg || (await navigator.serviceWorker.register('/sw.js', { scope: '/espace-interne' }))
+}
+async function currentPushSubscription() {
+  if (!device.pushSupported()) return null
+  const reg = await navigator.serviceWorker.getRegistration('/espace-interne').catch(() => null)
+  return reg ? reg.pushManager.getSubscription().catch(() => null) : null
+}
+/** Active les notifications sur cet appareil (à appeler depuis un geste : bouton). */
+async function enablePush(prefs = {}) {
+  const key = CONFIG?.pushPublicKey
+  if (!key) throw new AppError('Les notifications ne sont pas encore préparées sur le serveur.')
+  const perm = await Notification.requestPermission()
+  if (perm !== 'granted') throw new AppError(perm === 'denied' ? 'Notifications refusées : autorisez-les dans les réglages de l’appareil (voir l’aide ci-dessous).' : 'Autorisation non accordée.')
+  const reg = await swRegistration()
+  await navigator.serviceWorker.ready
+  let sub = await reg.pushManager.getSubscription()
+  if (sub && !sameKey(sub.options?.applicationServerKey, b64uToBytes(key))) { await sub.unsubscribe().catch(() => {}); sub = null }  // clé du serveur changée
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) })
+  const j = sub.toJSON()
+  await api.rpc('save_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: device.label(),
+    p_sales: prefs.sales ?? true, p_reservations: prefs.reservations ?? true })
+  return sub
+}
+async function disablePush() {
+  const sub = await currentPushSubscription()
+  if (!sub) return
+  await api.rpc('delete_push_subscription', { p_endpoint: sub.endpoint }).catch(() => {})
+  await sub.unsubscribe().catch(() => {})
+}
+/** Après une vente : le serveur prévient l'administrateur principal (sans bloquer la caisse). */
+function notifySales() {
+  if (!CONFIG?.pushPublicKey) return
+  api.server('/api/notify', { method: 'POST', body: { type: 'sales' } }).catch(() => {})
+}
+
+const IOS_STEPS = [
+  ['external', 'Ouvrez cette page dans <b>Safari</b> (pas dans Chrome ni dans une autre appli).'],
+  ['share', 'Touchez le bouton <b>Partager</b> (le carré avec une flèche vers le haut), en bas de l’écran ou à côté de l’adresse.'],
+  ['plusSquare', 'Faites défiler et touchez <b>« Sur l’écran d’accueil »</b>, puis <b>Ajouter</b>.'],
+  ['home', 'Fermez Safari et ouvrez <b>Affiches Lido</b> depuis l’icône de votre écran d’accueil.'],
+  ['settings', 'Connectez-vous, puis revenez ici : <b>Réglages → Notifications → Activer</b>.'],
+]
+const ANDROID_STEPS = [
+  ['menu', 'Dans Chrome, touchez le menu <b>⋮</b> (en haut à droite).'],
+  ['plus', 'Touchez <b>« Installer l’application »</b> (ou « Ajouter à l’écran d’accueil »), puis <b>Installer</b>.'],
+  ['home', 'Ouvrez <b>Affiches Lido</b> depuis l’icône, puis activez les notifications ici.'],
+]
+const stepsHtml = (steps) => html`<ol class="tuto">${steps.map(([ic, t]) => html`<li><span class="n">${icon(ic)}</span><span>${raw(t)}</span></li>`)}</ol>`
+
+/** Carte « Notifications » des Réglages : s'adapte à l'appareil (iPhone, Android, ordinateur). */
+async function mountNotifCard(box, owner) {
+  const draw = async () => {
+    const key = CONFIG?.pushPublicKey
+    const supported = device.pushSupported()
+    const standalone = device.standalone()
+    let sub = null, mine = []
+    if (supported) sub = await currentPushSubscription()
+    try { mine = ok(await sb.from('push_subscriptions').select('endpoint, device, notify_sales, notify_reservations')) || [] } catch { mine = [] }
+    const row = sub && mine.find((m) => m.endpoint === sub.endpoint)
+    const others = mine.filter((m) => m.endpoint !== sub?.endpoint)
+    const what = html`<ul class="muted small notif-what">
+      ${owner ? html`<li>${icon('wallet')} <b>Chaque vente</b> : montant, espèces ou carte, prix modifié éventuel.</li>` : ''}
+      <li>${icon('bell')} <b>Clients à prévenir</b> : chaque matin, tant que personne n’a touché « Client prévenu ».</li></ul>`
+    let body
+    if (!key) {
+      body = owner ? html`${what}<div class="alert warn">${icon('info')} Les notifications ne sont pas encore préparées sur le serveur (à faire une seule fois).</div>
+        <button class="btn btn-secondary" data-act="setup">${icon('key')} Préparer les notifications</button>`
+        : html`${what}<div class="alert info">Pas encore disponibles : l’administrateur principal doit d’abord les préparer.</div>`
+    } else if (device.ios && !standalone) {
+      body = html`${what}<div class="alert warn">${icon('info')} Sur iPhone, les notifications ne fonctionnent que si l’appli est <b>ajoutée à l’écran d’accueil</b> (iOS 16.4 ou plus récent).</div>
+        <p class="eyebrow" style="margin-top:6px">Comment faire</p>${stepsHtml(IOS_STEPS)}`
+    } else if (!supported) {
+      body = html`${what}<div class="alert info">Ce navigateur ne permet pas les notifications. ${device.ios ? 'Mettez l’iPhone à jour (iOS 16.4 minimum), puis rouvrez l’appli depuis l’écran d’accueil.' : 'Utilisez Chrome, Edge, Firefox ou Safari à jour.'}</div>`
+    } else if (Notification.permission === 'denied') {
+      body = html`${what}<div class="alert error">${icon('ban')} Les notifications ont été refusées sur cet appareil.</div>
+        <p class="muted small">${device.ios ? raw('iPhone : <b>Réglages</b> de l’iPhone → <b>Notifications</b> → <b>Affiches Lido</b> → <b>Autoriser les notifications</b>.')
+          : device.android ? raw('Android : appui long sur l’icône <b>Affiches Lido</b> → <b>Infos sur l’appli</b> → <b>Notifications</b> → activer. (Dans Chrome : cadenas à gauche de l’adresse → <b>Autorisations</b> → Notifications.)')
+          : raw('Ordinateur : cliquez sur le cadenas à gauche de l’adresse → <b>Notifications</b> → <b>Autoriser</b>, puis rechargez la page.')}</p>`
+    } else if (row) {
+      body = html`<div class="alert ok">${icon('checkCircle')} Activées sur cet appareil (${row.device || device.label()}).</div>
+        <div class="stack tight" style="margin-top:4px">
+          ${owner ? switchHtml('notify_sales', row.notify_sales, 'Chaque vente', 'Montant, paiement et prix modifié.') : ''}
+          ${switchHtml('notify_reservations', row.notify_reservations, 'Clients à prévenir', 'Chaque matin, tant que ce n’est pas fait.')}</div>
+        <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn btn-secondary sm" data-act="test">${icon('bell')} Envoyer un essai</button>
+          <button class="btn btn-ghost sm" data-act="off">${icon('ban')} Désactiver sur cet appareil</button></div>`
+    } else {
+      const install = device.android && !standalone
+      body = html`${what}
+        ${install ? html`<div class="install-box"><p><b>${icon('home')} Installer l’appli sur ce téléphone</b> (conseillé)</p>
+          ${PWA.installEvent ? html`<button class="btn btn-primary" data-act="install">${icon('plus')} Installer l’application</button>`
+            : stepsHtml(ANDROID_STEPS)}</div>` : ''}
+        <button class="btn ${install ? 'btn-secondary' : 'btn-primary'}" data-act="on">${icon('bell')} Activer les notifications sur cet appareil</button>
+        ${standalone || !device.android ? '' : html`<p class="hint">Les notifications fonctionnent aussi sans installer l’appli, tant que Chrome est autorisé à les afficher.</p>`}`
+    }
+    setHTML(box, html`<section class="card pad stack" data-notif>
+      <div class="row between"><h2 style="font-size:20px">${icon('bell')} Notifications</h2>${standalone ? html`<span class="badge ok">Appli installée</span>` : ''}</div>
+      ${body}
+      ${others.length ? html`<p class="muted xs">Aussi activées sur : ${others.map((o) => o.device || 'un autre appareil').join(' · ')}</p>` : ''}</section>`)
+  }
+  ADM.refreshNotif = () => { if (box.isConnected) draw() }
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]')
+    if (!b) return
+    const act = b.dataset.act
+    if (act === 'setup') return vapidSetupDialog()
+    if (act === 'install' && PWA.installEvent) {
+      const ev = PWA.installEvent; PWA.installEvent = null
+      await ev.prompt(); await ev.userChoice.catch(() => null); return draw()
+    }
+    busy(b, async () => {
+      try {
+        if (act === 'on') { await enablePush(); toast('Notifications activées sur cet appareil.'); api.server('/api/notify', { method: 'POST', body: { type: 'test' } }).catch(() => {}) }
+        if (act === 'off') { await disablePush(); toast('Notifications désactivées sur cet appareil.', 'info') }
+        if (act === 'test') { const r = await api.server('/api/notify', { method: 'POST', body: { type: 'test' } }); toast(r.sent ? 'Notification d’essai envoyée.' : 'Aucun envoi : désactivez puis réactivez les notifications.', r.sent ? 'success' : 'error') }
+      } catch (err) { toast(errMsg(err), 'error') }
+      await draw()
+    })
+  })
+  box.addEventListener('change', async (e) => {
+    const n = e.target.name
+    if (n !== 'notify_sales' && n !== 'notify_reservations') return
+    const sub = await currentPushSubscription()
+    if (!sub) return draw()
+    const val = (name) => $(`[name="${name}"]`, box)?.checked ?? true
+    try { await enablePush({ sales: val('notify_sales'), reservations: val('notify_reservations') }); toast('Préférence enregistrée.') }
+    catch (err) { toast(errMsg(err), 'error'); draw() }
+  })
+  await draw()
+}
+
+/**
+ * Préparation (une seule fois, principal) : crée la paire de clés des notifications DANS CE NAVIGATEUR.
+ * La clé privée est seulement affichée pour être collée dans Vercel ; l'appli ne l'enregistre nulle part.
+ */
+async function vapidSetupDialog() {
+  let pub = '', priv = '', cron = ''
+  try {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    pub = bytesToB64u(await crypto.subtle.exportKey('raw', kp.publicKey))
+    priv = (await crypto.subtle.exportKey('jwk', kp.privateKey)).d
+    cron = bytesToB64u(crypto.getRandomValues(new Uint8Array(24)))
+  } catch { return toast('Ce navigateur ne sait pas créer les clés. Essayez avec Chrome, Edge, Firefox ou Safari à jour.', 'error') }
+  const line = (name, value, secret) => html`<div class="key-line"><p><b class="mono">${name}</b>${secret ? html` <span class="badge danger">secrète</span>` : ''}</p>
+    <div class="row" style="gap:6px"><input class="input mono" readonly value="${value}" aria-label="${name}"><button class="btn btn-secondary sm" data-copy="${value}">${icon('copy')} Copier</button></div></div>`
+  const m = openModal({ title: 'Préparer les notifications', size: 'lg',
+    body: html`<div class="stack">
+      <p>Trois réglages à ajouter <b>une seule fois</b> dans Vercel. Gardez cette fenêtre ouverte pendant que vous les copiez.</p>
+      ${line('VAPID_PUBLIC_KEY', pub)}${line('VAPID_PRIVATE_KEY', priv, true)}${line('CRON_SECRET', cron, true)}
+      <ol class="tuto plain">
+        <li><span class="n">1</span><span>Vercel → votre projet → <b>Settings</b> → <b>Environment Variables</b>.</span></li>
+        <li><span class="n">2</span><span>Pour chacune des trois lignes : <b>Key</b> = le nom en gras, <b>Value</b> = la valeur copiée → <b>Save</b>.</span></li>
+        <li><span class="n">3</span><span><b>Deployments</b> → les <b>…</b> du dernier déploiement → <b>Redeploy</b>.</span></li>
+        <li><span class="n">4</span><span>Rechargez cette page : le bouton « Activer les notifications » apparaît.</span></li></ol>
+      <div class="alert warn">${icon('lock')} Les valeurs « secrètes » ne doivent être envoyées à personne ni collées ailleurs que dans Vercel. Cette fenêtre ne les enregistre nulle part : si vous la fermez trop tôt, cliquez de nouveau sur « Préparer les notifications » (de nouvelles clés seront créées).</div></div>`,
+    footer: html`<button class="btn btn-primary block" data-close>J’ai copié les trois valeurs dans Vercel</button>` })
+  m.el.addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-copy]')
+    if (!c) return
+    try { await navigator.clipboard.writeText(c.dataset.copy); toast('Copié.') }
+    catch { const i = c.previousElementSibling; i.select(); toast('Sélectionné : copiez avec Ctrl/Cmd + C.', 'info') }
   })
 }
 
@@ -2705,6 +2944,7 @@ function saleSheet({ visualId, formatId, locationId, qty = 1, maxQty = 1, reserv
           ADM.visuals = applyQuantity(ADM.visuals, visualId, formatId, locationId, q)
         }
         ADM.movementVersion++
+        notifySales()   // le principal est prévenu (si les notifications sont en place)
         toast(`Vente enregistrée : ${formatPrice(price * n)} · ${PAYMENTS[payment]}`)
         m.close(); after?.()
       } catch (err) { toast(errMsg(err), 'error'); reloadAdmin() }
@@ -4428,6 +4668,7 @@ ADMIN_PAGES.settings = async (page) => {
   const section = (title, desc, body) => html`<section class="settings-section"><header><h2>${title}</h2>${desc ? html`<p>${desc}</p>` : ''}</header><div class="stack">${body}</div></section>`
   const ownerNote = owner ? '' : html`<div class="alert info">Ces réglages sont modifiables par l’administrateur principal.</div>`
   setHTML(page, html`${pageHead('Réglages')}
+    <div data-notif-card style="margin-bottom:18px"></div>
     ${owner ? html`<a class="card list-link" style="margin-bottom:26px" href="${A('/administrateurs')}"><span class="ico">${icon('users')}</span><span class="grow"><b>Gestion des administrateurs</b><br><span class="muted small">Inviter le compte du cinéma, gérer les rôles, transférer l’administration.</span></span>${icon('chevR')}</a>` : ''}
     <div>
     ${section('Catalogue', 'Informations affichées dans la vitrine publique.', html`${ownerNote}
@@ -4627,6 +4868,7 @@ ADMIN_PAGES.settings = async (page) => {
 
   // Double authentification
   mountMfaCard($('[data-mfa-card]', page), owner)
+  mountNotifCard($('[data-notif-card]', page), owner)
 }
 
 async function mountMfaCard(box, owner) {
