@@ -2361,13 +2361,13 @@ const AUTH_PAGES = {
         const { error } = await sb.auth.updateUser({ password: form.pw.value })
         if (error && error.code !== 'same_password') return formAlert(card, 'error', pwError(error))
         try {
-          const status = await api.rpc('activate_my_account')
+          // Le nom est enregistré avec l'activation : la double authentification n'est pas encore en place
+          const status = await api.rpc('activate_my_account', { p_display_name: form.name.value.trim() || null })
           if (status !== 'active') return formAlert(card, 'error', 'Ce compte ne peut pas être activé (désactivé ?).')
-          if (form.name.value.trim()) await api.rpc('update_my_display_name', { p_name: form.name.value.trim() })
         } catch (err) { return formAlert(card, 'error', errMsg(err)) }
         LINK.type = null
         ADM.profile = null
-        toast('Compte activé. Bienvenue !')
+        toast('Mot de passe enregistré. Dernière étape : sécuriser votre compte.')
         navigate(A(), { replace: true })
       })
     })
