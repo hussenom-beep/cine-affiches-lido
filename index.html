@@ -428,6 +428,9 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .key-line .input { font-size: 12.5px; height: 42px; }
 .key-line p { margin-bottom: 4px; }
 .alert.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.grid3 { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.role-pick { display: inline-flex; align-items: center; gap: 6px; }
+.select.sm { height: 36px; padding: 0 30px 0 10px; font-size: 13.5px; width: auto; }
 .roles-help ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .seg.wrap-seg { flex-wrap: wrap; overflow: visible; }
 .seg.wrap-seg button { flex: 1 0 auto; }
@@ -647,7 +650,7 @@ export const REASONS = {
 export const REMOVAL_REASONS = ['sale', 'internal_reservation', 'damaged', 'other']
 export const BUYERS = { customer: 'Client', employee: 'Employé' }
 export const PAYMENTS = { cash: 'Espèces', card: 'Carte' }
-/** Sortie de stock sans vente (abîmée, correction, réservation interne, autre) : le principal la vérifie. */
+/** Sortie de stock sans vente (abîmée, correction, réservation interne, autre) : un administrateur la vérifie. */
 export function isExitWithoutSale(m) { return m.delta < 0 && m.reason !== 'sale' && m.reason !== 'transfer' }
 export function needsReview(m) { return isExitWithoutSale(m) && !m.reviewed_at }
 /** Le prix encaissé diffère du prix prévu dans l'appli. */
@@ -655,7 +658,8 @@ export function priceChanged(s) { return s.list_price_cents !== null && s.list_p
 export const ADDITION_REASONS = ['stock_in', 'return', 'other']
 export const STATUS_LABELS = { published: 'Publiée', hidden: 'Masquée', archived: 'Archivée' }
 export const AVAILABILITY_LABELS = { available: 'Disponible', upcoming: 'À venir', soldout: 'Épuisée', hidden: 'Masquée', archived: 'Archivée' }
-export const ROLE_LABELS = { owner: 'Administrateur principal', admin: 'Administrateur' }
+// owner = Principal (gère les comptes), manager = Administrateur (caisse, réglages), admin = Employé
+export const ROLE_LABELS = { owner: 'Principal', manager: 'Administrateur', admin: 'Employé' }
 export const ADMIN_STATUS_LABELS = { invited: 'Invitation en attente', active: 'Actif', disabled: 'Désactivé' }
 export const MIN_PASSWORD = 8
 
@@ -930,7 +934,7 @@ export function binderTodo(visuals, reservations = []) {
   return { toAdd: toAdd.sort(byTitle), toRemove: toRemove.sort(byTitle) }
 }
 
-/* ── Caisse (principal uniquement) ───────────────────────────────────── */
+/* ── Caisse (administrateurs et principal) ───────────────────────────────────── */
 /** Totaux d'une liste de ventes : encaissé, espèces / carte, employés, écarts de prix. */
 export function salesSummary(sales) {
   const t = { count: 0, copies: 0, total: 0, cash: 0, card: 0, employee: 0, employeeCount: 0, changed: 0, gap: 0, bySeller: [] }
@@ -1480,7 +1484,7 @@ const api = {
   admins: async () => ok(await sb.from('admin_profiles').select('*').order('created_at')),
   reservations: () => fetchAll((a, b) => sb.from('reservations').select('*').order('created_at', { ascending: false }).range(a, b)),
   movements: async (q = {}) => {
-    // Montants : demandés seulement par le principal (la base ne les renvoie de toute façon qu'à lui).
+    // Montants : demandés seulement par les administrateurs (la base ne les renvoie de toute façon qu'à eux).
     let r = sb.from('stock_movements').select(q.withSales ? '*, sale:sales(*)' : '*').order('id', { ascending: false }).limit(q.limit || 50)
     if (q.toReview) r = r.lt('delta', 0).not('reason', 'in', '(sale,transfer)').is('reviewed_at', null)
     if (q.visualId) r = r.eq('visual_id', q.visualId)
@@ -1494,7 +1498,7 @@ const api = {
     }
     return ok(await r)
   },
-  /** Ventes encaissées (principal uniquement : la base ne renvoie rien aux autres). */
+  /** Ventes encaissées (administrateurs et principal : la base ne renvoie rien aux employés). */
   sales: ({ from, to } = {}) => fetchAll((a, b) => {
     let r = sb.from('sales').select('*, movement:stock_movements(created_at, film_title, visual_ref, visual_id, format_label, location_name, actor_name, note)')
     if (from) r = r.gte('created_at', from)
@@ -1876,15 +1880,16 @@ function startPublicRefresh() {
 const ADM = {
   profile: null, visuals: [], formats: [], locations: [], settings: null, reservations: [],
   loaded: false, shell: false, refreshView: null, channel: null, lastLoad: 0, movementVersion: 0,
-  toReview: 0,   // sorties sans vente à vérifier (principal uniquement)
+  toReview: 0,   // sorties sans vente à vérifier (administrateurs et principal)
 }
-const isOwner = () => ADM.profile?.role === 'owner' && ADM.profile?.status === 'active'
+const isOwner = () => ADM.profile?.role === 'owner' && ADM.profile?.status === 'active'          // Principal : comptes et rôles
+const isManager = () => ['owner', 'manager'].includes(ADM.profile?.role) && ADM.profile?.status === 'active'   // Administrateur ou Principal : caisse, réglages
 const activeFormats = () => ADM.formats.filter((f) => f.is_active)
 const activeFormatIds = () => new Set(activeFormats().map((f) => f.id))
 
 async function loadAdminData() {
   const [visuals, formats, locations, settings, reservations, toReview] = await Promise.all([api.visuals(), api.formats(), api.locations(), api.settings(), api.reservations(),
-    isOwner() ? api.reviewCount().catch(() => 0) : 0])
+    isManager() ? api.reviewCount().catch(() => 0) : 0])
   Object.assign(ADM, { visuals, formats, locations, settings, reservations, toReview, loaded: true, lastLoad: Date.now() })
   applyBrand(settings)
   updateResaBadge()
@@ -1903,7 +1908,7 @@ function resaTodo() {
 function updateResaBadge() {
   const n = ADM.loaded ? resaTodo() : 0
   $$('[data-nav="reservations"] .nav-count').forEach((el) => { el.textContent = n ? String(n) : ''; el.hidden = !n })
-  const r = isOwner() ? ADM.toReview : 0
+  const r = isManager() ? ADM.toReview : 0
   $$('[data-nav="cash"] .nav-count').forEach((el) => { el.textContent = r ? String(r) : ''; el.hidden = !r })
 }
 let purgeDone = false
@@ -1977,7 +1982,7 @@ async function renderAdmin(route) {
   const p = ADM.profile
   if (!p) return renderAuthMessage('Accès refusé', 'Ce compte n’est pas autorisé à accéder à l’administration du cinéma.', true)
   if (p.status === 'invited') return navigate(A('/activation'), { replace: true })
-  if (p.status === 'disabled') return renderAuthMessage('Compte désactivé', 'Ce compte administrateur a été désactivé. Contactez l’administrateur principal.', true)
+  if (p.status === 'disabled') return renderAuthMessage('Compte désactivé', 'Ce compte a été désactivé. Contactez le principal.', true)
   if (!(await mfaGate(p))) { ADM.shell = false; return }
 
   if (!ADM.loaded) {
@@ -1995,8 +2000,8 @@ async function renderAdmin(route) {
   main.replaceChildren(page)
   ADM.refreshView = null
   const fn = ADMIN_PAGES[route.name]
-  if ((route.name === 'admins' || route.name === 'cash') && !isOwner()) {
-    setHTML(page, html`<div class="empty"><div class="ico">${icon('shield')}</div><h3>Réservé à l’administrateur principal</h3><p>${route.name === 'cash' ? 'Seul l’administrateur principal voit les montants encaissés.' : 'Seul l’administrateur principal peut gérer les comptes.'}</p></div>`)
+  if ((route.name === 'admins' && !isOwner()) || (route.name === 'cash' && !isManager())) {
+    setHTML(page, html`<div class="empty"><div class="ico">${icon('shield')}</div><h3>${route.name === 'cash' ? 'Réservé aux administrateurs' : 'Réservé au principal'}</h3><p>${route.name === 'cash' ? 'Les montants encaissés sont visibles par les rôles Administrateur et Principal.' : 'Seul le principal gère les comptes et les rôles.'}</p></div>`)
     return
   }
   try { await fn(page, route.params) } catch (e) { console.error(e); setHTML(page, html`<div class="alert error">${errMsg(e)}</div>`) }
@@ -2008,18 +2013,18 @@ const NAV = [
   ['reservations', '/reservations', 'bookmark', 'Réservations', 'Réservations'],
   ['locations', '/emplacements', 'pin', 'Emplacements'],
   ['history', '/historique', 'history', 'Historique', 'Historique'],
-  ['cash', '/caisse', 'wallet', 'Caisse', null, true],
+  ['cash', '/caisse', 'wallet', 'Caisse', null, 'manager'],
   ['catalogue', '/catalogue-papier', 'book', 'Catalogue papier'],
   ['inventory', '/inventaire', 'printer', 'Liste de stock'],
   ['settings', '/reglages', 'settings', 'Réglages'],
-  ['admins', '/administrateurs', 'users', 'Administrateurs', null, true],
+  ['admins', '/administrateurs', 'users', 'Comptes et rôles', null, 'owner'],
 ]
 const NAV_ALIAS = { visual: 'stock', add: 'add', location: 'locations' }
 
 function mountAdminShell() {
   ADM.shell = true
   const s = ADM.settings
-  const nav = NAV.filter((n) => !n[5] || isOwner())
+  const nav = NAV.filter((n) => !n[5] || (n[5] === 'owner' ? isOwner() : isManager()))
   setHTML($('#app'), html`<div class="admin">
     <aside class="side"><div class="grain" style="position:absolute;inset:0;opacity:.6;pointer-events:none"></div>
       <div class="brand" style="position:relative">${wordmarkHtml(s, 'sm', A())}<span class="role">Espace interne</span></div>
@@ -2149,7 +2154,7 @@ function renderMfaChallenge() {
     <details class="small"><summary class="link" style="cursor:pointer">Téléphone perdu ou changé ?</summary>
       <div class="stack tight muted" style="margin-top:8px">
         <p>• Si vous avez noté votre <b>clé de secours</b> : ajoutez-la dans l’application d’authentification du nouveau téléphone (« Saisir une clé de configuration »), puis saisissez le code.</p>
-        <p>• Sinon, demandez à l’administrateur principal de <b>réinitialiser votre double authentification</b> (Gestion des administrateurs). Vous pourrez alors activer le nouveau téléphone.</p></div></details>
+        <p>• Sinon, demandez au principal de <b>réinitialiser votre double authentification</b> (Comptes et rôles). Vous pourrez alors activer le nouveau téléphone.</p></div></details>
     <button type="button" class="btn btn-ghost block" data-out>Se déconnecter</button></form>`)
   const f = $('[data-mfa]', card)
   f.code.focus()
@@ -2252,7 +2257,7 @@ function renderMfaSetupPage() {
 function loginErrorMessage(e) {
   const m = String(e?.message || '')
   if (e?.code === 'invalid_credentials' || /invalid login credentials/i.test(m)) return 'Adresse e-mail ou mot de passe incorrect.'
-  if (e?.code === 'user_banned' || /banned/i.test(m)) return 'Ce compte a été désactivé. Contactez l’administrateur principal.'
+  if (e?.code === 'user_banned' || /banned/i.test(m)) return 'Ce compte a été désactivé. Contactez le principal.'
   if (e?.code === 'email_not_confirmed') return 'Ce compte n’a pas encore été activé : ouvrez le lien d’invitation reçu par e-mail.'
   if (e?.status === 429) return 'Trop de tentatives. Patientez quelques minutes.'
   if (/fetch|network/i.test(m)) return 'Connexion impossible. Vérifiez votre réseau.'
@@ -2339,14 +2344,14 @@ const AUTH_PAGES = {
   },
 
   async activation() {
-    if (LINK.error) return linkExpired('Activation du compte', A(), 'Aller à la connexion', 'Ce lien d’invitation a expiré ou a déjà été utilisé. Demandez à l’administrateur principal de renvoyer l’invitation.')
+    if (LINK.error) return linkExpired('Activation du compte', A(), 'Aller à la connexion', 'Ce lien d’invitation a expiré ou a déjà été utilisé. Demandez au principal de renvoyer l’invitation.')
     const { data } = await sb.auth.getSession()
     if (!data.session) return linkExpired('Activation du compte', A(), 'Aller à la connexion', 'Ouvrez cette page depuis le lien d’invitation reçu par e-mail.')
     let profile = null
     try { profile = await api.myProfile() } catch { /* ignoré */ }
     if (!profile) return renderAuthMessage('Invitation introuvable', 'Ce compte n’a pas (ou plus) d’invitation active.', true)
     if (profile.status === 'active' && LINK.type !== 'invite' && LINK.type !== 'recovery') return navigate(A(), { replace: true })
-    if (profile.status === 'disabled') return renderAuthMessage('Compte désactivé', 'Ce compte a été désactivé par l’administrateur principal.', true)
+    if (profile.status === 'disabled') return renderAuthMessage('Compte désactivé', 'Ce compte a été désactivé par le principal.', true)
     const card = authShell('Bienvenue !', 'Activation de votre compte administrateur', html`
       <form class="stack" novalidate>
         <p class="muted small">Vous avez été invité à gérer les affiches du cinéma Le Lido avec l’adresse <b>${data.session.user.email}</b>. Choisissez votre mot de passe.</p>
@@ -2421,35 +2426,40 @@ function pwError(error) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   H. GESTION DES ADMINISTRATEURS (principal uniquement)
+   H. COMPTES ET RÔLES (principal uniquement)
    ═══════════════════════════════════════════════════════════════════════ */
 const ADMIN_PAGES = {}
 ADMIN_PAGES.admins = async (page) => {
-  setHTML(page, html`${pageHead('Gestion des administrateurs', 'Invitez des comptes, gérez leurs droits et transférez l’administration.', { back: [A('/reglages'), 'Réglages'] })}
+  setHTML(page, html`${pageHead('Comptes et rôles', 'Invitez des comptes, choisissez leur rôle et transférez l’administration.', { back: [A('/reglages'), 'Réglages'] })}
     <div class="card pad" style="margin-bottom:24px">
       <form class="stack" data-invite novalidate>
-        <div><h2 class="display" style="font-size:19px;font-weight:600">Inviter un administrateur</h2>
-        <p class="muted small" style="margin-top:4px">La personne reçoit un e-mail avec un lien pour choisir son mot de passe. Elle aura d’abord le rôle « Administrateur ».</p></div>
+        <div><h2 class="display" style="font-size:19px;font-weight:600">Inviter un compte</h2>
+        <p class="muted small" style="margin-top:4px">La personne reçoit un e-mail avec un lien pour choisir son mot de passe, puis active la double authentification.</p></div>
         <div class="row wrap"><input class="input grow" style="min-width:220px" name="email" type="email" inputmode="email" placeholder="adresse@exemple.fr" aria-label="Adresse e-mail à inviter" autocomplete="off">
+          <select class="select" name="role" aria-label="Rôle du compte invité" style="width:auto"><option value="admin" selected>Employé</option><option value="manager">Administrateur</option></select>
           <button class="btn btn-primary" type="submit">${icon('send')} Envoyer l’invitation</button></div>
       </form></div>
     <div data-list><div class="boot" style="min-height:120px"><span class="spinner"></span></div></div>
-    <div class="card pad" style="margin-top:24px"><p class="eyebrow">Les deux niveaux de droits</p>
-      <div class="grid2 roles-help" style="margin-top:12px">
-        <div><p style="font-weight:800">${icon('users')} Administrateur</p><ul class="muted small">
+    <div class="card pad" style="margin-top:24px"><p class="eyebrow">Les trois rôles</p>
+      <div class="grid3 roles-help" style="margin-top:12px">
+        <div><p style="font-weight:800">${icon('users')} Employé</p><ul class="muted small">
           <li>Ajouter et modifier les affiches, les formats, les prix et les emplacements.</li>
           <li>Vendre : prix proposé modifiable (avec motif), client ou employé, espèces ou carte.</li>
-          <li>Entrées, corrections et déplacements de stock ; sortie sans vente avec <b>motif obligatoire</b> (signalée au principal).</li>
+          <li>Entrées, corrections et déplacements de stock ; sortie sans vente avec <b>motif obligatoire</b> (signalée aux administrateurs).</li>
           <li>Réservations clients, liste de stock, catalogue papier et classeur.</li>
           <li>Historique des mouvements, <b>sans les montants</b>.</li>
           <li>Notification quotidienne des clients à prévenir.</li>
-          <li><b>Ne voit pas</b> la caisse ni les montants encaissés ; ne gère pas les comptes ni les réglages de la vitrine.</li></ul></div>
-        <div><p style="font-weight:800">${icon('crown')} Administrateur principal</p><ul class="muted small">
-          <li>Tout ce que fait un administrateur, plus :</li>
+          <li><b>Ne voit pas</b> la caisse ni les montants ; ne change pas les réglages de la vitrine.</li></ul></div>
+        <div><p style="font-weight:800">${icon('shield')} Administrateur</p><ul class="muted small">
+          <li>Tout ce que fait un employé, plus :</li>
           <li><b>Caisse</b> : montants encaissés, espèces / carte, prix modifiés, ventes par vendeur, export Excel ; montants dans l’historique.</li>
           <li>Notification à chaque vente ; vérification des sorties sans vente.</li>
-          <li>Comptes : inviter, désactiver, retirer, réinitialiser la double authentification, partager ou transférer le rôle principal.</li>
-          <li>Réglages de la vitrine (nom, logo, couleur, textes), double authentification obligatoire ou non, remise à zéro de la période de test.</li></ul></div>
+          <li>Réglages de la vitrine (nom, logo, couleur, textes) et heure du rappel des réservations.</li>
+          <li><b>Ne gère pas</b> les comptes ni les rôles.</li></ul></div>
+        <div><p style="font-weight:800">${icon('crown')} Principal</p><ul class="muted small">
+          <li>Tout ce que fait un administrateur, plus :</li>
+          <li><b>Comptes et rôles</b> : inviter, choisir le rôle de chacun, désactiver, retirer, réinitialiser la double authentification, partager ou transférer le rôle principal.</li>
+          <li>Double authentification obligatoire ou non, remise à zéro de la période de test.</li></ul></div>
       </div></div>
     <div class="card pad" style="margin-top:14px"><p class="eyebrow">Désactiver, retirer ou annuler ?</p>
       <div class="stack tight muted small" style="margin-top:10px">
@@ -2471,7 +2481,7 @@ ADMIN_PAGES.admins = async (page) => {
         <span class="avatar">${(a.display_name || a.email).slice(0, 1)}</span>
         <div class="who"><b>${a.display_name || a.email}${self ? ' (vous)' : ''}</b>
           ${a.display_name ? html`<span class="muted small">${a.email}</span>` : ''}
-          <div class="row wrap" style="gap:6px;margin-top:6px"><span class="badge ${a.role === 'owner' ? 'brand' : 'gray'}">${a.role === 'owner' ? icon('crown') : ''} ${ROLE_LABELS[a.role]}</span>
+          <div class="row wrap" style="gap:6px;margin-top:6px"><span class="badge ${a.role === 'owner' ? 'brand' : a.role === 'manager' ? 'soon' : 'gray'}">${a.role === 'owner' ? icon('crown') : a.role === 'manager' ? icon('shield') : ''} ${ROLE_LABELS[a.role]}</span>
             <span class="badge ${tone}">${ADMIN_STATUS_LABELS[a.status]}</span></div>
           <p class="muted xs" style="margin-top:6px">${a.status === 'invited'
             ? `Invité le ${fmtDateTime(a.last_invite_sent_at || a.invited_at)}`
@@ -2479,15 +2489,15 @@ ADMIN_PAGES.admins = async (page) => {
         <div class="row wrap" style="gap:6px">
           ${a.status === 'invited' ? html`<button class="btn btn-secondary sm" data-act="resend">${icon('send')} Renvoyer</button>` : ''}
           ${a.status === 'active' && !self ? html`<button class="btn btn-ghost sm" data-act="reset-mfa">${icon('shield')} Réinitialiser la double authentification</button>` : ''}
-          ${a.status === 'active' && !self && a.role === 'admin' ? html`<button class="btn btn-primary sm" data-act="transfer">${icon('crown')} Transférer le rôle principal</button>` : ''}
-          ${a.status === 'active' && !self && a.role === 'admin' ? html`<button class="btn btn-secondary sm" data-act="promote">Rendre principal aussi</button>` : ''}
-          ${a.role === 'owner' && !self ? html`<button class="btn btn-secondary sm" data-act="demote">Passer administrateur</button>` : ''}
+          ${!self && a.status !== 'disabled' ? html`<label class="role-pick"><span class="xs muted">Rôle</span><select class="select sm" data-role aria-label="Rôle de ${a.display_name || a.email}">
+            ${(a.status === 'active' ? ['admin', 'manager', 'owner'] : ['admin', 'manager']).map((r) => html`<option value="${r}" ${attr(r === a.role, 'selected')}>${ROLE_LABELS[r]}</option>`)}</select></label>` : ''}
+          ${a.status === 'active' && !self && a.role !== 'owner' ? html`<button class="btn btn-primary sm" data-act="transfer">${icon('crown')} Transférer le rôle principal</button>` : ''}
           ${a.status === 'active' && !(self && owners <= 1) ? html`<button class="btn btn-ghost sm" data-act="disable">${icon('ban')} Désactiver</button>` : ''}
           ${a.status === 'disabled' ? html`<button class="btn btn-secondary sm" data-act="enable">${icon('undo')} Réactiver</button>` : ''}
           ${!self ? html`<button class="btn btn-danger-ghost sm" data-act="remove">${icon('trash')} ${a.status === 'invited' ? 'Annuler l’invitation' : 'Retirer l’accès'}</button>` : ''}
         </div></div>`
     })}</div>
-    ${owners <= 1 ? html`<p class="muted small" style="margin-top:10px">${icon('info')} Il doit toujours rester au moins un administrateur principal actif : vous ne pouvez pas désactiver ni retirer votre compte tant que vous êtes le seul.</p>` : ''}`)
+    ${owners <= 1 ? html`<p class="muted small" style="margin-top:10px">${icon('info')} Il doit toujours rester au moins un principal actif : vous ne pouvez pas désactiver ni retirer votre compte tant que vous êtes le seul.</p>` : ''}`)
   }
   await load()
 
@@ -2498,12 +2508,30 @@ ADMIN_PAGES.admins = async (page) => {
     if (!isEmail(email)) return toast('Adresse e-mail invalide.', 'error')
     busy($('[type=submit]', form), async () => {
       try {
-        const r = await api.server('/api/admins', { method: 'POST', body: { action: 'invite', email } })
+        const r = await api.server('/api/admins', { method: 'POST', body: { action: 'invite', email, role: form.role.value } })
         toast(r.message || 'Invitation envoyée.')
-        form.reset()
+        form.email.value = ''
         await load()
       } catch (err) { toast(errMsg(err), 'error') }
     })
+  })
+
+  // Changement de rôle (Employé / Administrateur / Principal)
+  list.addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-role]')
+    if (!sel) return
+    const id = sel.closest('[data-id]').dataset.id
+    const a = admins.find((x) => x.user_id === id)
+    const who = a.display_name || a.email
+    const role = sel.value
+    if (role === 'owner' && !(await confirmDialog({ title: `Donner aussi le rôle Principal à ${who} ?`, confirmLabel: 'Donner le rôle Principal',
+      message: html`<p><b>${who}</b> pourra gérer tous les comptes et les rôles, y compris le vôtre. Vous restez Principal vous aussi.</p>` }))) { sel.value = a.role; return }
+    sel.disabled = true
+    try {
+      await api.rpc('admin_set_role', { p_user_id: id, p_role: role })
+      toast(`${who} : ${ROLE_LABELS[role]}.`)
+      await recheckAccess(); await load()
+    } catch (err) { toast(errMsg(err), 'error'); sel.value = a.role; sel.disabled = false }
   })
 
   list.addEventListener('click', async (e) => {
@@ -2525,22 +2553,20 @@ ADMIN_PAGES.admins = async (page) => {
     if (act === 'transfer') {
       const r = await confirmDialog({
         title: 'Transférer le rôle principal ?',
-        message: html`<p><b>${who}</b> deviendra administrateur principal : il pourra gérer les comptes et les réglages. Vous deviendrez administrateur. Aucune donnée n’est modifiée : films, affiches, stocks, photos, historique et réglages sont conservés.</p>`,
-        extra: html`<label class="check"><input type="checkbox" name="keep"> Rester également administrateur principal</label>`,
+        message: html`<p><b>${who}</b> deviendra <b>Principal</b> : il gérera les comptes et les rôles. Vous deviendrez <b>Administrateur</b> (caisse et réglages, sans les comptes). Aucune donnée n’est modifiée : films, affiches, stocks, photos, historique et réglages sont conservés.</p>`,
+        extra: html`<label class="check"><input type="checkbox" name="keep"> Rester également Principal</label>`,
         confirmLabel: 'Transférer',
       })
       if (!r) return
       return busy(btn, async () => {
         try {
           await api.rpc('transfer_ownership', { p_user_id: id, p_keep_me_owner: Boolean(r.keep) })
-          toast(`${who} est maintenant administrateur principal.`)
+          toast(`${who} est maintenant Principal.`)
           await recheckAccess()
           if (!isOwner()) { ADM.shell = false; navigate(A('/reglages'), { replace: true }) } else await load()
         } catch (err) { toast(errMsg(err), 'error') }
       })
     }
-    if (act === 'promote') return run(() => api.rpc('admin_set_role', { p_user_id: id, p_role: 'owner' }), `${who} est aussi administrateur principal.`)
-    if (act === 'demote') return run(() => api.rpc('admin_set_role', { p_user_id: id, p_role: 'admin' }), `${who} est maintenant administrateur.`)
     if (act === 'enable') return run(() => api.server('/api/admins', { method: 'POST', body: { action: 'enable', userId: id } }), 'Compte réactivé.')
     if (act === 'disable') {
       const self = id === ADM.profile.user_id
@@ -2633,7 +2659,7 @@ async function disablePush() {
   await api.rpc('delete_push_subscription', { p_endpoint: sub.endpoint }).catch(() => {})
   await sub.unsubscribe().catch(() => {})
 }
-/** Après une vente : le serveur prévient l'administrateur principal (sans bloquer la caisse). */
+/** Après une vente : le serveur prévient le principal et les administrateurs (sans bloquer la caisse). */
 function notifySales() {
   if (!CONFIG?.pushPublicKey) return
   api.server('/api/notify', { method: 'POST', body: { type: 'sales' } }).catch(() => {})
@@ -2653,9 +2679,11 @@ const ANDROID_STEPS = [
 ]
 const stepsHtml = (steps) => html`<ol class="tuto">${steps.map(([ic, t]) => html`<li><span class="n">${icon(ic)}</span><span>${raw(t)}</span></li>`)}</ol>`
 
-const NOTIFY_HOURS = Array.from({ length: 17 }, (_, i) => i + 6)   // de 6 h à 22 h
-const notifyHour = () => (Number.isInteger(ADM.settings?.reservation_notify_hour) ? ADM.settings.reservation_notify_hour : 9)
-const notifyHourText = () => `vers ${notifyHour()} h`
+// Créneaux de 30 minutes, de 6 h à 22 h (en minutes depuis minuit)
+const NOTIFY_TIMES = Array.from({ length: 33 }, (_, i) => 360 + i * 30)
+const clockText = (m) => `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`
+const notifyTime = () => (Number.isInteger(ADM.settings?.reservation_notify_hour) ? ADM.settings.reservation_notify_hour : 9) * 60 + (ADM.settings?.reservation_notify_minute === 30 ? 30 : 0)
+const notifyHourText = () => `vers ${clockText(notifyTime())}`
 
 /** Carte « Notifications » des Réglages : s'adapte à l'appareil (iPhone, Android, ordinateur). */
 async function mountNotifCard(box, owner) {
@@ -2675,7 +2703,7 @@ async function mountNotifCard(box, owner) {
     if (!key) {
       body = owner ? html`${what}<div class="alert warn">${icon('info')} Les notifications ne sont pas encore préparées sur le serveur (à faire une seule fois).</div>
         <button class="btn btn-secondary" data-act="setup">${icon('key')} Préparer les notifications</button>`
-        : html`${what}<div class="alert info">Pas encore disponibles : l’administrateur principal doit d’abord les préparer.</div>`
+        : html`${what}<div class="alert info">Pas encore disponibles : un administrateur doit d’abord les préparer.</div>`
     } else if (device.ios && !standalone) {
       body = html`${what}<div class="alert warn">${icon('info')} Sur iPhone, les notifications ne fonctionnent que si l’appli est <b>ajoutée à l’écran d’accueil</b> (iOS 16.4 ou plus récent).</div>
         <p class="eyebrow" style="margin-top:6px">Comment faire</p>${stepsHtml(IOS_STEPS)}`
@@ -2708,8 +2736,8 @@ async function mountNotifCard(box, owner) {
       ${others.length ? html`<p class="muted xs">Aussi activées sur : ${others.map((o) => o.device || 'un autre appareil').join(' · ')}</p>` : ''}
       ${owner && key ? html`<div class="notify-hour">
         <div class="grow"><label for="nt-hour"><b>Heure du rappel « clients à prévenir »</b></label>
-          <p class="hint">Pour tous les administrateurs. Le rappel arrive dans l’heure qui suit (heure de Paris).</p></div>
-        <select class="select" id="nt-hour" name="reservation_notify_hour" aria-label="Heure du rappel">${NOTIFY_HOURS.map((h) => html`<option value="${h}" ${attr(h === notifyHour(), 'selected')}>${h} h</option>`)}</select>
+          <p class="hint">Pour tous les administrateurs. Le rappel arrive en général dans la demi-heure qui suit (heure de Paris).</p></div>
+        <select class="select" id="nt-hour" name="reservation_notify_time" aria-label="Heure du rappel">${NOTIFY_TIMES.map((m) => html`<option value="${m}" ${attr(m === notifyTime(), 'selected')}>${clockText(m)}</option>`)}</select>
         ${row ? html`<button class="btn btn-ghost sm" data-act="resa-test" type="button">${icon('bell')} Voir le rappel du jour sur cet appareil</button>` : ''}</div>` : ''}</section>`)
   }
   ADM.refreshNotif = () => { if (box.isConnected) draw() }
@@ -2739,12 +2767,13 @@ async function mountNotifCard(box, owner) {
   })
   box.addEventListener('change', async (e) => {
     const n = e.target.name
-    if (n === 'reservation_notify_hour') {
-      const h = Number(e.target.value)
+    if (n === 'reservation_notify_time') {
+      const t = Number(e.target.value)
+      const patch = { reservation_notify_hour: Math.floor(t / 60), reservation_notify_minute: t % 60 }
       try {
-        await api.update('app_settings', { id: true }, { reservation_notify_hour: h })
-        ADM.settings = { ...ADM.settings, reservation_notify_hour: h }
-        toast(`Rappel des réservations : chaque jour à ${h} h.`)
+        await api.update('app_settings', { id: true }, patch)
+        ADM.settings = { ...ADM.settings, ...patch }
+        toast(`Rappel des réservations : chaque jour à ${clockText(t)}.`)
       } catch (err) { toast(errMsg(err), 'error') }
       return draw()
     }
@@ -2759,7 +2788,7 @@ async function mountNotifCard(box, owner) {
 }
 
 /**
- * Préparation (une seule fois, principal) : crée la paire de clés des notifications DANS CE NAVIGATEUR.
+ * Préparation (une seule fois, administrateur ou principal) : crée la paire de clés des notifications DANS CE NAVIGATEUR.
  * La clé privée est seulement affichée pour être collée dans Vercel ; l'appli ne l'enregistre nulle part.
  */
 async function vapidSetupDialog() {
@@ -2887,7 +2916,7 @@ function removeSheet(args, after) {
       <button class="btn btn-primary lg block" data-reason="sale" ${attr(!upcoming, 'data-autofocus')} ${attr(upcoming, 'disabled')}>${icon('wallet')} Vente${upcoming ? ` (dès le ${formatDay(v.available_from, { day: 'numeric', month: 'short' })})` : ''}</button>
       <p class="eyebrow" style="margin-top:6px">Sortie sans vente</p>
       <div class="field"><label for="rm-note">Motif (obligatoire)</label><input class="input" id="rm-note" name="note" maxlength="300" placeholder="Ex. affiche déchirée, offerte au distributeur…">
-        <span class="hint">${isOwner() ? 'Obligatoire pour toute sortie sans vente.' : 'Obligatoire pour toute sortie sans vente : l’administrateur principal en est informé.'}</span></div>
+        <span class="hint">${isManager() ? 'Obligatoire pour toute sortie sans vente.' : 'Obligatoire pour toute sortie sans vente : les administrateurs en sont informés.'}</span></div>
       <div class="grid2" style="gap:8px">${REMOVAL_REASONS.filter((r) => r !== 'sale').map((r) => html`<button class="btn btn-secondary lg" style="${r === 'other' ? 'grid-column:1/-1' : ''}" data-reason="${r}">${REASONS[r]}</button>`)}</div></div>`,
   })
   m.el.addEventListener('click', (e) => {
@@ -2916,7 +2945,7 @@ function removeSheet(args, after) {
 /**
  * Vente (ou retrait d'une réservation) : prix proposé = prix de l'affiche, modifiable
  * (motif obligatoire si changé), client / employé, espèces / carte.
- * Les montants ne sont ensuite visibles que par l'administrateur principal.
+ * Les montants ne sont ensuite visibles que par les administrateurs et le principal.
  */
 function saleSheet({ visualId, formatId, locationId, qty = 1, maxQty = 1, reservation = null }, after) {
   const { v, f, text } = rowLabel({ visualId, formatId, locationId })
@@ -2934,7 +2963,7 @@ function saleSheet({ visualId, formatId, locationId, qty = 1, maxQty = 1, reserv
         <span class="hint">${list !== null ? `Prix prévu dans l’appli : ${formatPrice(list)}` : 'Aucun prix prévu pour ce format : saisissez le prix encaissé.'}</span></div>
       <div class="field hidden" data-why><label for="sl-why">Pourquoi ce prix ? (obligatoire)</label>
         <input class="input" id="sl-why" maxlength="300" placeholder="Ex. prix employé, remise, affiche un peu abîmée" autocomplete="off">
-        <span class="hint">${icon('info')} Le changement de prix est enregistré et visible par l’administrateur principal.</span></div>
+        <span class="hint">${icon('info')} Le changement de prix est enregistré et visible par les administrateurs.</span></div>
       <div class="field"><span class="label">Paiement</span>${segHtml('payment', '', Object.entries(PAYMENTS), 'block')}</div>
       <div class="field"><label for="sl-note">Commentaire (facultatif)</label><input class="input" id="sl-note" maxlength="300" autocomplete="off"></div>
       <div class="sale-total"><span>Total à encaisser</span><b data-total></b></div></div>`,
@@ -2971,7 +3000,7 @@ function saleSheet({ visualId, formatId, locationId, qty = 1, maxQty = 1, reserv
           ADM.visuals = applyQuantity(ADM.visuals, visualId, formatId, locationId, q)
         }
         ADM.movementVersion++
-        notifySales()   // le principal est prévenu (si les notifications sont en place)
+        notifySales()   // administrateurs et principal prévenus (si les notifications sont en place)
         toast(`Vente enregistrée : ${formatPrice(price * n)} · ${PAYMENTS[payment]}`)
         m.close(); after?.()
       } catch (err) { toast(errMsg(err), 'error'); reloadAdmin() }
@@ -3119,22 +3148,22 @@ function movementList(moves, { showVisual = true } = {}) {
     </div></li>`)}</ul></section>`)}</div>`
 }
 const saleOf = (m) => (Array.isArray(m.sale) ? m.sale[0] : m.sale) || null
-/** Montant d'une vente : affiché au principal seulement (les autres comptes ne le reçoivent jamais). */
+/** Montant d'une vente : affiché aux administrateurs et au principal (les employés ne le reçoivent jamais). */
 function saleLine(m) {
-  const s = m.reason === 'sale' && isOwner() ? saleOf(m) : null
+  const s = m.reason === 'sale' && isManager() ? saleOf(m) : null
   if (!s) return ''
   const changed = priceChanged(s)
   return html`<p class="sale-line ${changed ? 'changed' : ''}"><b>${s.quantity > 1 ? `${s.quantity} × ${formatPrice(s.unit_price_cents)} = ` : ''}${formatPrice(s.total_cents)}</b>
     · ${PAYMENTS[s.payment]} · ${BUYERS[s.buyer]}${changed ? html` · <span class="was">prix prévu ${formatPrice(s.list_price_cents)}</span>` : ''}</p>
     ${s.price_note ? html`<p class="sale-why">${icon('tag')} Prix : « ${s.price_note} »</p>` : ''}`
 }
-/** Sortie sans vente : à vérifier par le principal (bouton), ou vérifiée par qui. */
+/** Sortie sans vente : à vérifier par un administrateur (bouton), ou vérifiée par qui. */
 function reviewLine(m) {
-  if (!isOwner() || !isExitWithoutSale(m)) return ''
+  if (!isManager() || !isExitWithoutSale(m)) return ''
   if (m.reviewed_at) return html`<p class="xs" style="color:var(--ink-4)">${icon('check')} Vérifiée${m.reviewed_by_name ? ` · ${m.reviewed_by_name}` : ''}</p>`
   return html`<div class="row" style="gap:8px;margin-top:6px"><span class="badge full">À vérifier</span><button class="btn btn-secondary sm" data-review="${m.id}">${icon('check')} Vérifié</button></div>`
 }
-/** Bouton « Vérifié » dans une liste de mouvements (principal). */
+/** Bouton « Vérifié » dans une liste de mouvements (administrateurs et principal). */
 function bindReview(root, after) {
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-review]')
@@ -3200,7 +3229,7 @@ ADMIN_PAGES.dashboard = async (page) => {
     if (version === ADM.movementVersion) return
     version = ADM.movementVersion
     try {
-      const moves = await api.movements({ limit: 8, withSales: isOwner() })
+      const moves = await api.movements({ limit: 8, withSales: isManager() })
       setHTML($('[data-moves]', page), moves.length ? movementList(moves) : html`<div class="empty"><div class="ico">${icon('history')}</div><h3>Aucun mouvement</h3><p>Les entrées, ventes et corrections apparaîtront ici.</p></div>`)
     } catch (e) { setHTML($('[data-moves]', page), html`<div class="alert error">${errMsg(e)}</div>`) }
   }
@@ -3216,7 +3245,7 @@ ADMIN_PAGES.dashboard = async (page) => {
   // Principal : sorties sans vente à vérifier + encaissé du jour
   let cashSeq = 0
   const drawCash = async () => {
-    if (!isOwner()) return
+    if (!isManager()) return
     const id = ++cashSeq
     let today = null
     try { const p = cashPeriod('today'); today = salesSummary(await api.sales({ from: parisMidnightIso(p.from), to: parisMidnightIso(p.to) })) } catch { /* affiché sans le total */ }
@@ -3345,7 +3374,7 @@ ADMIN_PAGES.visual = async (page, { id }) => {
             ${f.overview ? html`<p style="margin-top:8px;color:var(--ink-2);line-height:1.6">${f.overview}</p>` : ''}</div></section>` : ''}
           <section><div class="section-title"><h2 style="font-size:21px">Historique</h2><a class="link small" href="${A(`/historique?q=${encodeURIComponent(v.reference_code)}`)}">Tout voir</a></div><div data-moves><span class="spinner"></span></div></section>
         </div></div>`)
-    api.movements({ visualId: v.id, limit: 30, withSales: isOwner() }).then((m) => { const box = $('[data-moves]', page); if (box) setHTML(box, m.length ? movementList(m, { showVisual: false }) : html`<p class="muted small">Aucun mouvement.</p>`) }).catch(() => {})
+    api.movements({ visualId: v.id, limit: 30, withSales: isManager() }).then((m) => { const box = $('[data-moves]', page); if (box) setHTML(box, m.length ? movementList(m, { showVisual: false }) : html`<p class="muted small">Aucun mouvement.</p>`) }).catch(() => {})
 
     $('[data-act="zoom"]', page).onclick = () => lightbox(img.visual(v, 'original'), v.label || f.title)
     $('[data-act="add"]', page).onclick = () => addStockSheet(v, {}, draw)
@@ -3509,7 +3538,7 @@ ADMIN_PAGES.history = async (page) => {
     <div class="row" style="justify-content:center;margin-top:18px"><button class="btn btn-secondary hidden" data-more>Charger les mouvements plus anciens</button></div>`)
   let items = [], seq = 0
   const since = (p) => { if (p === 'all') return undefined; const d = new Date(); if (p === 'today') { d.setHours(0, 0, 0, 0); return d } return new Date(Date.now() - (p === '7d' ? 7 : 30) * 864e5) }
-  const query = (beforeId) => api.movements({ withSales: isOwner(), text: $('[data-q]', page).value, reason: $('[data-reason]', page).value || undefined, locationId: $('[data-loc]', page).value || undefined, since: since(segValue(page, 'period')), beforeId, limit: 50 })
+  const query = (beforeId) => api.movements({ withSales: isManager(), text: $('[data-q]', page).value, reason: $('[data-reason]', page).value || undefined, locationId: $('[data-loc]', page).value || undefined, since: since(segValue(page, 'period')), beforeId, limit: 50 })
   const draw = () => setHTML($('[data-list]', page), items.length ? movementList(items) : html`<div class="empty"><div class="ico">${icon('history')}</div><h3>Aucun mouvement</h3><p>Aucun mouvement ne correspond à ces critères.</p></div>`)
   const load = async () => {
     const id = ++seq
@@ -3528,9 +3557,9 @@ ADMIN_PAGES.history = async (page) => {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   N bis. CAISSE (administrateur principal uniquement)
-   Les montants ne sont lisibles que par le principal : la base de données
-   ne renvoie aucune ligne de vente aux autres comptes (règle RLS).
+   N bis. CAISSE (rôles Administrateur et Principal)
+   Les montants ne sont lisibles que par ces deux rôles : la base de données
+   ne renvoie aucune ligne de vente aux employés (règle RLS).
    ═══════════════════════════════════════════════════════════════════════ */
 const SALE_WHEN = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 ADMIN_PAGES.cash = async (page) => {
@@ -3538,7 +3567,7 @@ ADMIN_PAGES.cash = async (page) => {
   const start = periods.some(([k]) => k === qs().get('periode')) ? qs().get('periode') : 'today'
   const today = todayParis()
   const init = cashPeriod('custom', today, { from: qs().get('du'), to: qs().get('au') })
-  setHTML(page, html`${pageHead('Caisse', 'Montants encaissés par l’application. Visible uniquement par l’administrateur principal.')}
+  setHTML(page, html`${pageHead('Caisse', 'Montants encaissés par l’application. Visible uniquement par les administrateurs et le principal.')}
     <div data-review-box></div>
     <div style="margin-top:6px">${segHtml('period', start, periods, 'wrap-seg')}</div>
     <div class="row wrap cash-dates ${start === 'custom' ? '' : 'hidden'}" data-dates>
@@ -3555,7 +3584,7 @@ ADMIN_PAGES.cash = async (page) => {
       setHTML(box, moves.length ? html`<section class="card review-card" style="margin-bottom:22px">
         <div class="section-title" style="margin:0 0 6px"><h2 style="font-size:20px">${icon('alert')} ${plural(moves.length, 'sortie sans vente', 'sorties sans vente')} à vérifier</h2>
           ${moves.length > 1 ? html`<button class="btn btn-secondary sm" data-review-all>${icon('check')} Tout marquer comme vérifié</button>` : ''}</div>
-        <p class="muted small" style="margin-bottom:10px">Affiches retirées du stock sans être vendues (abîmée, correction, réservation interne, autre) par un autre compte. Vérifiez le motif, puis validez.</p>
+        <p class="muted small" style="margin-bottom:10px">Affiches retirées du stock sans être vendues (abîmée, correction, réservation interne, autre) par un employé. Vérifiez le motif, puis validez.</p>
         ${movementList(moves)}</section>` : '')
       const all = $('[data-review-all]', box)
       if (all) all.onclick = (e) => busy(e.currentTarget, async () => {
@@ -4690,13 +4719,14 @@ ADMIN_PAGES.inventory = async (page) => {
    R. RÉGLAGES
    ═══════════════════════════════════════════════════════════════════════ */
 ADMIN_PAGES.settings = async (page) => {
-  const owner = isOwner()
+  const owner = isManager()      // réglages de la vitrine, impressions, notifications : Administrateur ou Principal
+  const principal = isOwner()   // comptes, double authentification obligatoire, remise à zéro : Principal seul
   const s = ADM.settings
   const section = (title, desc, body) => html`<section class="settings-section"><header><h2>${title}</h2>${desc ? html`<p>${desc}</p>` : ''}</header><div class="stack">${body}</div></section>`
-  const ownerNote = owner ? '' : html`<div class="alert info">Ces réglages sont modifiables par l’administrateur principal.</div>`
+  const ownerNote = owner ? '' : html`<div class="alert info">Ces réglages sont modifiables par les administrateurs.</div>`
   setHTML(page, html`${pageHead('Réglages')}
     <div data-notif-card style="margin-bottom:18px"></div>
-    ${owner ? html`<a class="card list-link" style="margin-bottom:26px" href="${A('/administrateurs')}"><span class="ico">${icon('users')}</span><span class="grow"><b>Gestion des administrateurs</b><br><span class="muted small">Inviter le compte du cinéma, gérer les rôles, transférer l’administration.</span></span>${icon('chevR')}</a>` : ''}
+    ${principal ? html`<a class="card list-link" style="margin-bottom:26px" href="${A('/administrateurs')}"><span class="ico">${icon('users')}</span><span class="grow"><b>Comptes et rôles</b><br><span class="muted small">Inviter des comptes, choisir leur rôle (Employé, Administrateur, Principal), transférer l’administration.</span></span>${icon('chevR')}</a>` : ''}
     <div>
     ${section('Catalogue', 'Informations affichées dans la vitrine publique.', html`${ownerNote}
       <div class="row wrap"><span style="transform:scale(1.3);transform-origin:left;margin-right:16px">${logoHtml(s.logo_path)}</span>
@@ -4741,9 +4771,9 @@ ADMIN_PAGES.settings = async (page) => {
         <button class="btn btn-primary" style="align-self:flex-start" type="submit">${icon('key')} Changer le mot de passe</button></form>
       <div class="card pad stack" data-mfa-card><div class="boot" style="min-height:60px"><span class="spinner"></span></div></div>
       <button class="btn btn-danger-ghost" style="align-self:flex-start" data-logout>${icon('logout')} Se déconnecter</button>`)}
-    ${owner ? html`<div data-reset-zone></div>` : ''}
+    ${principal ? html`<div data-reset-zone></div>` : ''}
     </div>`)
-  if (owner) mountResetZone($('[data-reset-zone]', page), section)
+  if (principal) mountResetZone($('[data-reset-zone]', page), section)
 
   const saveSettings = async (patch, msg = 'Réglages enregistrés') => {
     try { await api.update('app_settings', { id: true }, patch); ADM.settings = await api.settings(); applyBrand(ADM.settings); toast(msg); return true }
@@ -4753,7 +4783,7 @@ ADMIN_PAGES.settings = async (page) => {
   page.addEventListener('change', async (e) => {
     const n = e.target.name
     if (['show_prices', 'show_recent', 'pdf_include_thumbnails'].includes(n)) {
-      if (!owner) { e.target.checked = !e.target.checked; return toast('Réglage réservé à l’administrateur principal.', 'error') }
+      if (!owner) { e.target.checked = !e.target.checked; return toast('Réglage réservé aux administrateurs.', 'error') }
       if (!(await saveSettings({ [n]: e.target.checked }))) e.target.checked = !e.target.checked
     }
   })
@@ -4894,7 +4924,7 @@ ADMIN_PAGES.settings = async (page) => {
   }
 
   // Double authentification
-  mountMfaCard($('[data-mfa-card]', page), owner)
+  mountMfaCard($('[data-mfa-card]', page), principal)
   mountNotifCard($('[data-notif-card]', page), owner)
 }
 

@@ -1,13 +1,15 @@
-// GET /api/cron — lancé automatiquement par Vercel (voir « crons » dans vercel.json).
-// L'offre gratuite de Vercel ne lance chaque tâche qu'une fois par jour : vercel.json en prévoit
-// donc une par heure (24). Seul l'appel qui tombe dans l'heure choisie par le principal
-// (Réglages → Notifications, heure de Paris) envoie le rappel, et une seule fois par jour.
+// GET /api/cron — lancé automatiquement par Vercel toutes les 15 minutes (« schedules » dans vercel.json ;
+// offre gratuite : départ dans une fenêtre de 15 minutes). Le rappel part au premier passage
+// après l'heure choisie par le principal (Réglages → Notifications, par demi-heure, heure de Paris),
+// donc en général moins de 30 minutes après, et une seule fois par jour.
 // Protégé par CRON_SECRET : Vercel envoie « Authorization: Bearer <CRON_SECRET> ».
 //   1) Réservations : rappel quotidien « client(s) à prévenir » à tous les administrateurs,
 //      tant que personne n'a touché « Client prévenu » ;
 //   2) Ventes jamais signalées (appli fermée trop vite, réseau…) : résumé au principal.
 import { bearer, env, handleError, HttpError, json, selectAsService } from './_lib/supabase.js'
-import { claimDailyReminder, flushSales, parisDay, parisHour, pushSubject, reservationMessage, reservationsToNotify, sendAll, subscriptionsFor, vapidKeys } from './_lib/notify.js'
+import { claimDailyReminder, flushSales, parisDay, parisMinutes, pushSubject, reservationMessage, reservationsToNotify, sendAll, subscriptionsFor, vapidKeys } from './_lib/notify.js'
+
+const clock = (m) => `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`
 
 export async function GET(request) {
   try {
@@ -17,10 +19,11 @@ export async function GET(request) {
     if (!vapidKeys()) return json({ ok: true, skipped: 'Clés de notification absentes (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY).' })
     const subject = pushSubject(request)
 
-    const settings = (await selectAsService('app_settings?select=reservation_notify_hour&limit=1'))?.[0] || {}
-    const hour = Number.isInteger(settings.reservation_notify_hour) ? settings.reservation_notify_hour : 9
-    const now = parisHour()
-    if (now !== hour) return json({ ok: true, skipped: `Rappel prévu à ${hour} h (il est ${now} h à Paris).` })
+    const settings = (await selectAsService('app_settings?select=reservation_notify_hour,reservation_notify_minute&limit=1'))?.[0] || {}
+    const target = (Number.isInteger(settings.reservation_notify_hour) ? settings.reservation_notify_hour : 9) * 60 + (settings.reservation_notify_minute === 30 ? 30 : 0)
+    const now = parisMinutes()
+    // Fenêtre d'une heure après l'heure choisie (tolère le décalage de Vercel ; jamais en pleine nuit)
+    if (now < target || now >= target + 60) return json({ ok: true, skipped: `Rappel prévu à ${clock(target)} (il est ${clock(now)} à Paris).` })
     // Une seule fois par jour, même si Vercel déclenche deux fois (réservation atomique du jour)
     if (!(await claimDailyReminder(parisDay()))) return json({ ok: true, skipped: 'Rappel déjà envoyé aujourd’hui.' })
 

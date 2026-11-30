@@ -9,8 +9,9 @@ export const euro = (c) => EURO.format((c || 0) / 100)
 const PAY = { cash: 'Espèces', card: 'Carte' }
 const PARIS_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
 export const parisDay = (d = new Date()) => PARIS_DAY.format(new Date(d))
-const PARIS_HOUR = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', hourCycle: 'h23' })
-export const parisHour = (d = new Date()) => Number(PARIS_HOUR.format(new Date(d))) % 24
+const PARIS_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+/** Minutes écoulées depuis minuit, heure de Paris (été / hiver compris). */
+export const parisMinutes = (d = new Date()) => { const [h, m] = PARIS_TIME.format(new Date(d)).split(':').map(Number); return (h % 24) * 60 + m }
 
 /** Marque le rappel du jour comme envoyé ; false s'il l'était déjà (deux appels simultanés : un seul gagne). */
 export async function claimDailyReminder(day) {
@@ -37,10 +38,10 @@ async function rest(method, path, body, prefer) {
   return data
 }
 
-/** Appareils à notifier. kind : 'sales' (principaux actifs) | 'reservations' (administrateurs actifs). */
+/** Appareils à notifier. kind : 'sales' (Principal et Administrateurs actifs) | 'reservations' (tous les comptes actifs). */
 export async function subscriptionsFor(kind) {
   const base = 'push_subscriptions?select=endpoint,p256dh,auth,user_id,admin_profiles!inner(role,status)&admin_profiles.status=eq.active'
-  if (kind === 'sales') return selectAsService(`${base}&notify_sales=is.true&admin_profiles.role=eq.owner`)
+  if (kind === 'sales') return selectAsService(`${base}&notify_sales=is.true&admin_profiles.role=in.(owner,manager)`)
   return selectAsService(`${base}&notify_reservations=is.true`)
 }
 

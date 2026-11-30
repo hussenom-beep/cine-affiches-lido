@@ -136,7 +136,16 @@ export async function requireOwner(request) {
   const token = bearer(request)
   const user = await getUser(token)
   const ok = await rpcAsUser('is_owner', {}, token).catch(() => false)
-  if (ok !== true) throw new HttpError(403, 'Action réservée à l’administrateur principal.')
+  if (ok !== true) throw new HttpError(403, 'Action réservée au principal.')
+  return { token, user }
+}
+
+/** Rôle « Administrateur » ou « Principal » (caisse, montants, réglages). */
+export async function requireManager(request) {
+  const token = bearer(request)
+  const user = await getUser(token)
+  const ok = await rpcAsUser('is_manager', {}, token).catch(() => false)
+  if (ok !== true) throw new HttpError(403, 'Action réservée aux administrateurs.')
   return { token, user }
 }
 

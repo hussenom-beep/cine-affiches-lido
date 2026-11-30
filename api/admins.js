@@ -6,7 +6,7 @@
 // 2) chaque changement en base passe par une fonction SQL qui revérifie ce droit
 //    avec le jeton de l'appelant (et garantit qu'il reste toujours un principal actif).
 //
-// Corps JSON : { action: 'invite', email } | { action: 'resend' | 'disable' | 'enable' | 'remove' | 'reset-mfa', userId }
+// Corps JSON : { action: 'invite', email, role?: 'admin' (Employé, défaut) | 'manager' (Administrateur) } | { action: 'resend' | 'disable' | 'enable' | 'remove' | 'reset-mfa', userId }
 import {
   authAdmin, handleError, HttpError, isEmail, isUuid, json, keyHeaders, readJson, requireOwner, rpcAsUser, selectAsService, siteOrigin, supabaseUrl, anonKey,
 } from './_lib/supabase.js'
@@ -51,18 +51,19 @@ export async function POST(request) {
       case 'invite': {
         const email = String(body.email || '').trim().toLowerCase()
         if (!isEmail(email)) throw new HttpError(400, 'Adresse e-mail invalide.')
+        const role = body.role === 'manager' ? 'manager' : 'admin'   // jamais « principal » à l'invitation
         const existing = await findProfile(`email=eq.${encodeURIComponent(email)}`)
         if (existing && existing.status !== 'invited') throw new HttpError(409, 'Cette adresse est déjà administrateur.')
         const sent = await sendInvite(email, redirectTo)
         if (sent.exists) {
           if (existing) {
             await sendRecovery(email, redirectTo)
-            await rpcAsUser('admin_record_invitation', { p_user_id: existing.user_id, p_email: email }, token)
+            await rpcAsUser('admin_record_invitation', { p_user_id: existing.user_id, p_email: email, p_role: role }, token)
             return json({ ok: true, userId: existing.user_id, message: 'Invitation renvoyée (lien de création du mot de passe).' })
           }
           throw new HttpError(409, 'Un compte Supabase existe déjà avec cette adresse sans être administrateur. Supprimez-le dans Supabase → Authentication → Users, puis réinvitez.')
         }
-        await rpcAsUser('admin_record_invitation', { p_user_id: sent.user.id, p_email: email }, token)
+        await rpcAsUser('admin_record_invitation', { p_user_id: sent.user.id, p_email: email, p_role: role }, token)
         return json({ ok: true, userId: sent.user.id, message: `Invitation envoyée à ${email}.` })
       }
 

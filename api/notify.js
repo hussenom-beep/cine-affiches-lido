@@ -1,10 +1,10 @@
 // POST /api/notify — notifications envoyées par le serveur (clé VAPID privée côté serveur uniquement).
-//   { type: 'sales' } : après une vente, prévient l'administrateur principal (ventes des 15 dernières minutes
+//   { type: 'sales' } : après une vente, prévient le principal et les administrateurs (ventes des 15 dernières minutes
 //                       pas encore signalées ; chaque vente n'est signalée qu'une fois) ;
 //   { type: 'test' }  : notification d'essai sur MES appareils ;
-//   { type: 'reservations-test' } : (principal) le rappel « clients à prévenir » d'aujourd'hui, sur MES appareils seulement.
+//   { type: 'reservations-test' } : (administrateur ou principal) le rappel « clients à prévenir » d'aujourd'hui, sur MES appareils seulement.
 // Réservé aux administrateurs actifs (double authentification comprise).
-import { getUser, handleError, HttpError, json, readJson, requireAdmin, requireOwner, selectAsService } from './_lib/supabase.js'
+import { getUser, handleError, HttpError, json, readJson, requireAdmin, requireManager, selectAsService } from './_lib/supabase.js'
 import { flushSales, pushSubject, reservationMessage, reservationsToNotify, sendAll, vapidKeys } from './_lib/notify.js'
 
 export async function POST(request) {
@@ -20,7 +20,7 @@ export async function POST(request) {
       return json({ ok: true, sent })
     }
     if (body.type === 'reservations-test') {
-      const { user } = await requireOwner(request)
+      const { user } = await requireManager(request)
       const rows = await selectAsService('reservations?status=eq.active&notified_at=is.null&select=id,number,status,notified_at,created_at,visual:poster_visuals(available_from,reference_code,film:films(title))')
       const due = reservationsToNotify(rows)
       const subs = await selectAsService(`push_subscriptions?user_id=eq.${encodeURIComponent(user.id)}&select=endpoint,p256dh,auth,user_id`)
