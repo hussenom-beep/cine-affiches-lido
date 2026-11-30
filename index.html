@@ -416,6 +416,8 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .sale-row a { color: inherit; text-decoration: none; }
 .seg.wrap-seg { flex-wrap: wrap; overflow: visible; }
 .seg.wrap-seg button { flex: 1 0 auto; }
+.cash-dates { gap: 12px; margin-top: 14px; }
+.cash-dates .field { flex: 1 1 150px; }
 .menu-prices .price { font-family: var(--display); font-weight: 600; font-size: 21px; color: var(--gold-400); }
 .ref-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid rgb(232 119 46 / .45); background: rgb(232 119 46 / .07); }
 .ref-card .code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-weight: 700; font-size: 24px; letter-spacing: .04em; color: var(--accent); }
@@ -941,7 +943,16 @@ export function parisMidnightIso(day) {
   return guess.toISOString()
 }
 /** Période de caisse → { from, to } (jours de Paris, fin exclue) et libellé. */
-export function cashPeriod(key, today = todayParis()) {
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+export function cashPeriod(key, today = todayParis(), custom = {}) {
+  if (key === 'custom') {
+    // Dates choisies (incluses) ; inversées si besoin ; vides → ce mois-ci
+    let from = ISO_DAY.test(custom.from || '') ? custom.from : `${today.slice(0, 7)}-01`
+    let to = ISO_DAY.test(custom.to || '') ? custom.to : today
+    if (from > to) [from, to] = [to, from]
+    const short = { day: 'numeric', month: 'short', year: 'numeric' }
+    return { from, to: addDays(to, 1), last: to, label: from === to ? `Le ${formatDay(from, short)}` : `Du ${formatDay(from, short)} au ${formatDay(to, short)}` }
+  }
   const month = today.slice(0, 7)
   const prevMonth = addDays(`${month}-01`, -1).slice(0, 7)
   const r = {
@@ -3256,12 +3267,17 @@ ADMIN_PAGES.history = async (page) => {
    ═══════════════════════════════════════════════════════════════════════ */
 const SALE_WHEN = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 ADMIN_PAGES.cash = async (page) => {
-  const periods = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['7d', '7 jours'], ['month', 'Ce mois'], ['lastmonth', 'Mois dernier'], ['all', 'Tout']]
+  const periods = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['7d', '7 jours'], ['month', 'Ce mois'], ['lastmonth', 'Mois dernier'], ['all', 'Tout'], ['custom', 'Dates…']]
   const start = periods.some(([k]) => k === qs().get('periode')) ? qs().get('periode') : 'today'
+  const today = todayParis()
+  const init = cashPeriod('custom', today, { from: qs().get('du'), to: qs().get('au') })
   setHTML(page, html`${pageHead('Caisse', 'Montants encaissés par l’application. Visible uniquement par l’administrateur principal.')}
     <div data-review-box></div>
-    <div class="row between wrap" style="gap:10px;margin-top:6px">${segHtml('period', start, periods, 'wrap-seg')}
-      <button class="btn btn-secondary" data-csv>${icon('download')} Exporter (Excel)</button></div>
+    <div style="margin-top:6px">${segHtml('period', start, periods, 'wrap-seg')}</div>
+    <div class="row wrap cash-dates ${start === 'custom' ? '' : 'hidden'}" data-dates>
+      <div class="field"><label for="cd-from">Du</label><input class="input" type="date" id="cd-from" value="${init.from}" max="${today}"></div>
+      <div class="field"><label for="cd-to">Au (inclus)</label><input class="input" type="date" id="cd-to" value="${init.last}" max="${today}"></div></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn btn-secondary" data-csv>${icon('download')} Exporter (Excel)</button></div>
     <div data-sum style="margin-top:18px"><span class="spinner"></span></div>`)
   let sales = []
   const drawReview = async () => {
@@ -3282,11 +3298,19 @@ ADMIN_PAGES.cash = async (page) => {
   }
   bindReview($('[data-review-box]', page), drawReview)
 
+  const currentPeriod = (key = segValue(page, 'period') || 'today') =>
+    cashPeriod(key, todayParis(), { from: $('#cd-from', page).value, to: $('#cd-to', page).value })
+  const saveUrl = () => {
+    const key = segValue(page, 'period'), u = new URL(location.href)
+    u.searchParams.set('periode', key)
+    if (key === 'custom') { const p = currentPeriod(key); u.searchParams.set('du', p.from); u.searchParams.set('au', p.last) } else { u.searchParams.delete('du'); u.searchParams.delete('au') }
+    history.replaceState(history.state, '', u)
+  }
   let seq = 0
   const load = async () => {
     const id = ++seq
     const key = segValue(page, 'period') || 'today'
-    const p = cashPeriod(key)
+    const p = currentPeriod(key)
     const box = $('[data-sum]', page)
     setHTML(box, html`<span class="spinner"></span>`)
     try {
@@ -3322,15 +3346,17 @@ ADMIN_PAGES.cash = async (page) => {
     } catch (e) { if (id === seq) setHTML(box, html`<div class="alert error">${errMsg(e)}</div>`) }
   }
   $('[data-seg="period"]', page).addEventListener('change', () => {
-    const u = new URL(location.href); u.searchParams.set('periode', segValue(page, 'period')); history.replaceState(history.state, '', u)
-    load()
+    $('[data-dates]', page).classList.toggle('hidden', segValue(page, 'period') !== 'custom')
+    saveUrl(); load()
   })
+  $$('#cd-from, #cd-to', page).forEach((el) => el.addEventListener('change', () => { saveUrl(); load() }))
   $('[data-csv]', page).onclick = () => {
     if (!sales.length) return toast('Aucune vente sur cette période.', 'error')
     const blob = new Blob([salesCsv(sales)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `ventes-${cashPeriod(segValue(page, 'period')).from || 'debut'}.csv`
+    const pp = currentPeriod()
+    a.download = `ventes-${pp.from || 'debut'}${pp.from && pp.to ? `-au-${addDays(pp.to, -1)}` : ''}.csv`
     document.body.append(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(a.href), 2000)
   }
