@@ -284,6 +284,19 @@ input[type=number] { -moz-appearance: textfield; }
 .wordmark small { font-family: var(--display); font-size: 12px; font-weight: 500; letter-spacing: .55em; margin-right: -.55em; text-transform: uppercase; color: var(--gold-500); }
 .wordmark b { font-family: var(--display); font-weight: 600; font-size: clamp(38px, 11vw, 60px); letter-spacing: .07em; margin-right: -.07em; text-transform: uppercase; margin-top: 6px; }
 .wordmark img { display: block; max-height: 76px; max-width: min(260px, 70vw); object-fit: contain; }
+/* Logo : « AFFICHES » au-dessus, logo à la taille choisie dans les réglages (--logo-scale) */
+.wordmark.has-logo img { max-height: none; width: auto; height: calc(clamp(92px, 26vw, 128px) * var(--logo-scale, 1)); max-width: min(94vw, 720px); margin-top: 10px; }
+.wordmark.has-logo.md img { height: calc(70px * min(var(--logo-scale, 1), 1.3)); margin-top: 8px; }
+.wordmark.has-logo.sm img { height: 34px; max-width: 150px; margin-top: 4px; }
+.wordmark.has-logo.sm small { font-size: 8px; }
+/* « AFFICHES » au-dessus du logo : même police que le logo (Playfair), même doré que « LIDO » */
+.wordmark.has-logo small { --logo-gold: #ad8657; color: var(--logo-gold); font-weight: 600; letter-spacing: .5em; margin-right: -.5em;
+  font-size: calc(clamp(12px, 3.6vw, 16px) * var(--logo-scale, 1)); }
+.wordmark.has-logo.md small { font-size: 11px; }
+.logo-preview { background: #0c0a08; border-radius: 18px; padding: 26px 16px 22px; display: grid; place-items: center; overflow: hidden; color: #f3ead8; }
+.logo-size { display: flex; align-items: center; gap: 12px; }
+.logo-size input[type=range] { flex: 1; accent-color: var(--accent); }
+.logo-size output { min-width: 52px; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
 .wordmark.sm { align-items: flex-start; }
 .wordmark.sm small { font-size: 9px; letter-spacing: .45em; }
 .wordmark.sm b { font-size: 21px; margin-top: 3px; letter-spacing: .06em; }
@@ -1579,12 +1592,19 @@ function brandNames(s = {}) {
   const cinema = (s.cinema_name || '').trim() || 'Le Lido'
   return { catalog, cinema, full: `${catalog} ${cinema}` }
 }
-/** Nom en lettres « AFFICHES / LE LIDO », remplacé par le logo s'il a été envoyé dans les réglages. */
+/** Taille du logo choisie dans les réglages (50 à 200 %, 100 % par défaut). */
+const logoScale = (s = {}) => { const v = Number(s.logo_scale); return Number.isFinite(v) && v >= 50 && v <= 200 ? v / 100 : 1 }
+/**
+ * Nom en lettres « AFFICHES / LE LIDO ». Avec un logo : « AFFICHES » reste au-dessus, le nom du
+ * cinéma est remplacé par le logo (taille réglable ; fond transparent conseillé).
+ */
 function wordmarkHtml(s = {}, cls = '', href = null) {
   const n = brandNames(s)
   const u = img.storage(s.logo_path)
-  const inner = u ? html`<img src="${u}" alt="${n.full}">` : html`<small>${n.catalog}</small><b>${n.cinema}</b>`
-  return href ? html`<a class="wordmark ${cls}" href="${href}" aria-label="${n.full} — accueil">${inner}</a>` : html`<span class="wordmark ${cls}" role="img" aria-label="${n.full}">${inner}</span>`
+  const inner = u ? html`<small>${n.catalog}</small><img src="${u}" alt="${n.cinema}">` : html`<small>${n.catalog}</small><b>${n.cinema}</b>`
+  const c = `wordmark ${u ? 'has-logo' : ''} ${cls}`
+  const style = u ? `--logo-scale:${logoScale(s)}` : ''
+  return href ? html`<a class="${c}" style="${style}" href="${href}" aria-label="${n.full} — accueil">${inner}</a>` : html`<span class="${c}" style="${style}" role="img" aria-label="${n.full}">${inner}</span>`
 }
 
 async function loadPublic(force = false) {
@@ -4718,6 +4738,29 @@ ADMIN_PAGES.inventory = async (page) => {
 /* ═══════════════════════════════════════════════════════════════════════
    R. RÉGLAGES
    ═══════════════════════════════════════════════════════════════════════ */
+/**
+ * Logo envoyé : marges vides retirées (fond transparent ou blanc uni), puis réduit à 1600 px
+ * au plus (net sur les écrans haute définition, même agrandi à 200 %).
+ */
+async function prepareLogo(bmp) {
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0)
+  const { data, width, height } = g.getImageData(0, 0, c.width, c.height)
+  const empty = (i) => data[i + 3] < 10 || (data[i] > 248 && data[i + 1] > 248 && data[i + 2] > 248 && data[i + 3] > 245)
+  let x0 = width, y0 = height, x1 = -1, y1 = -1
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!empty((y * width + x) * 4)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+  }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = width - 1; y1 = height - 1 }
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.01)
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(width - 1, x1 + pad); y1 = Math.min(height - 1, y1 + pad)
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, 1600 / Math.max(w, h))
+  const out = document.createElement('canvas'); out.width = Math.round(w * k); out.height = Math.round(h * k)
+  const o = out.getContext('2d'); o.imageSmoothingQuality = 'high'
+  o.drawImage(c, x0, y0, w, h, 0, 0, out.width, out.height)
+  return new Promise((r) => out.toBlob(r, 'image/png'))
+}
+
 ADMIN_PAGES.settings = async (page) => {
   const owner = isManager()      // réglages de la vitrine, impressions, notifications : Administrateur ou Principal
   const principal = isOwner()   // comptes, double authentification obligatoire, remise à zéro : Principal seul
@@ -4729,11 +4772,15 @@ ADMIN_PAGES.settings = async (page) => {
     ${principal ? html`<a class="card list-link" style="margin-bottom:26px" href="${A('/administrateurs')}"><span class="ico">${icon('users')}</span><span class="grow"><b>Comptes et rôles</b><br><span class="muted small">Inviter des comptes, choisir leur rôle (Employé, Administrateur, Principal), transférer l’administration.</span></span>${icon('chevR')}</a>` : ''}
     <div>
     ${section('Catalogue', 'Informations affichées dans la vitrine publique.', html`${ownerNote}
-      <div class="row wrap"><span style="transform:scale(1.3);transform-origin:left;margin-right:16px">${logoHtml(s.logo_path)}</span>
+      <div class="logo-preview" data-logo-preview aria-label="Aperçu du haut de la vitrine">${wordmarkHtml(s)}</div>
+      ${s.logo_path ? html`<div class="field"><label for="st-logo-size">Taille du logo dans la vitrine</label>
+        <div class="logo-size"><span class="xs muted">petit</span><input type="range" id="st-logo-size" min="50" max="200" step="5" value="${Math.round(logoScale(s) * 100)}" ${attr(!owner, 'disabled')}><span class="xs muted">grand</span><output data-logo-size-out>${Math.round(logoScale(s) * 100)} %</output></div>
+        <span class="hint">Faites glisser : l’aperçu ci-dessus montre le résultat. Enregistré automatiquement.</span></div>` : ''}
+      <div class="row wrap">
         <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" data-logo-file>
         <button class="btn btn-secondary sm" data-logo ${attr(!owner, 'disabled')}>${icon('imagePlus')} ${s.logo_path ? 'Changer le logo' : 'Ajouter le logo du cinéma'}</button>
         ${s.logo_path ? html`<button class="btn btn-ghost sm" data-logo-rm ${attr(!owner, 'disabled')}>${icon('trash')} Retirer</button>` : ''}</div>
-      <p class="hint" style="margin-top:-4px">Le logo remplace le nom « ${brandNames(s).full} » en haut de la vitrine, sur fond noir : choisissez de préférence un logo clair (or, blanc) en PNG à fond transparent.</p>
+      <p class="hint" style="margin-top:-4px">Le logo remplace le nom « ${brandNames(s).cinema} » en haut de la vitrine (« ${brandNames(s).catalog} » reste au-dessus), sur fond noir : utilisez un PNG à <b>fond transparent</b>, aux couleurs claires (or, crème, blanc). Les marges vides autour sont retirées automatiquement.</p>
       <form class="stack" data-catalog>
         <div class="grid2"><div class="field"><label for="st-cat">Nom du catalogue</label><input class="input" id="st-cat" name="catalog_name" value="${brandNames(s).catalog}" ${attr(!owner, 'disabled')}></div>
           <div class="field"><label for="st-cin">Nom du cinéma</label><input class="input" id="st-cin" name="cinema_name" value="${s.cinema_name}" ${attr(!owner, 'disabled')}></div></div>
@@ -4807,16 +4854,24 @@ ADMIN_PAGES.settings = async (page) => {
     await busy($('[data-logo]', page), async () => {
       try {
         const bmp = await createImageBitmap(file)
-        const k = Math.min(1, 512 / Math.max(bmp.width, bmp.height))
-        const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
-        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
-        const blob = await new Promise((r) => c.toBlob(r, 'image/png'))
+        const blob = await prepareLogo(bmp)
         const path = `branding/logo-${Date.now()}.png`
         await api.upload(path, blob)
         const old = s.logo_path
         if (await saveSettings({ logo_path: path }, 'Logo mis à jour')) { await api.removeFiles([old]).catch(() => {}); ADM.shell = false; render() }
       } catch (err) { toast(errMsg(err), 'error') }
     })
+  }
+  const sizeEl = $('#st-logo-size', page)
+  if (sizeEl) {
+    let timer
+    sizeEl.oninput = () => {
+      const v = Number(sizeEl.value)
+      $('[data-logo-size-out]', page).textContent = `${v} %`
+      setHTML($('[data-logo-preview]', page), wordmarkHtml({ ...s, logo_scale: v }))
+      clearTimeout(timer)
+      timer = setTimeout(async () => { if (await saveSettings({ logo_scale: v }, `Taille du logo : ${v} %`)) s.logo_scale = v }, 600)
+    }
   }
   const rm = $('[data-logo-rm]', page)
   if (rm) rm.onclick = async () => { const old = s.logo_path; if (await saveSettings({ logo_path: null }, 'Logo retiré')) { await api.removeFiles([old]).catch(() => {}); ADM.shell = false; render() } }
