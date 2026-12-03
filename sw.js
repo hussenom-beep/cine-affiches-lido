@@ -12,7 +12,7 @@ self.addEventListener('push', (event) => {
   const url = typeof data.url === 'string' && data.url.startsWith('/espace-interne') ? data.url : '/espace-interne'
   event.waitUntil(self.registration.showNotification(data.title || 'Affiches Le Lido', {
     body: data.body || '',
-    icon: '/icons/icon-192.png',
+    icon: '/icons/lido-icon-192.png',
     badge: '/icons/badge-96.png',
     tag: data.tag || undefined,
     renotify: Boolean(data.tag),
