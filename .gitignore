@@ -1,0 +1,6 @@
+node_modules
+.env
+.env.local
+.vercel
+tests/e2e/screenshots
+tests/e2e/output

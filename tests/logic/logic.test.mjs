@@ -85,6 +85,9 @@ test('prix : personnalisé sinon défaut', () => {
   assert.ok(Number.isNaN(L.parsePriceToCents('-3')))
   assert.equal(L.centsToInput(1250), '12,50')
   assert.equal(L.formatPrice(1250).replace(/\s/g, ' '), '12,50 €')
+  assert.equal(L.formatPriceShort(1500).replace(/\s/g, ' '), '15 €')
+  assert.equal(L.formatPriceShort(1250).replace(/\s/g, ' '), '12,50 €')
+  assert.equal(L.formatPriceShort(null), '')
 })
 test('tableau de bord', () => {
   assert.deepEqual(L.dashboardStats(ALL), { totalCopies: 14, availableRefs: 3, films: 2, soldOutRefs: 1 })
@@ -116,9 +119,9 @@ test('inventaire : complet / disponibles / emplacement / tri / prix', () => {
   assert.equal(L.buildInventoryRows(ALL, [SMALL, LARGE], [RA, C2], { ...o, scope: 'available' }).length, 4)
   const loc = L.buildInventoryRows(ALL, [SMALL, LARGE], [RA, C2], { ...o, scope: 'location', locationId: 'lb' })
   assert.deepEqual(loc.map((r) => r.key), ['B:2:lb', 'H:1:lb'])
-  assert.equal(loc[0].price, 1500)
+  assert.equal(loc[0].reserved, 0)
   assert.deepEqual(L.buildInventoryRows(ALL, [SMALL, LARGE], [RA, C2], { ...o, scope: 'available', sort: 'location' }).map((r) => r.location), ['Réserve A', 'Réserve A', 'Carton 2', 'Carton 2'])
-  assert.ok(L.buildInventoryRows(ALL, [SMALL, LARGE], [RA, C2], { ...o, prices: false, scope: 'all' }).every((r) => r.price === null))
+  assert.ok(L.buildInventoryRows(ALL, [SMALL, LARGE], [RA, C2], { ...o, scope: 'all' }).every((r) => !('price' in r)), 'plus aucun prix dans la liste de stock')
 })
 test('galerie TMDB : français, sans texte, anglais, autres', () => {
   const p = (l) => ({ file_path: `/${l}.jpg`, iso_639_1: l })
@@ -146,4 +149,159 @@ test('mot de passe et libellés', () => {
   assert.equal(L.languageName('de'), 'Allemand')
   assert.equal(L.defaultVisualLabel('tmdb', 'fr'), 'Affiche française')
   assert.equal(L.REASONS.transfer, "Transfert d'emplacement")
+})
+
+test('réservations : état, délai de retrait qui démarre à la mise en vente, rappels', () => {
+  const st = { pickup_days: 10, reminder_days: 3 }
+  const r = { status: 'active', created_at: '2026-11-01T10:00:00Z', notified_at: null, reminded_at: null, due_date: null }
+  const v = { available_from: '2026-11-20' }
+  assert.equal(L.reservationInfo(r, v, st, '2026-11-10').state, 'waiting')
+  const a = L.reservationInfo(r, v, st, '2026-11-20')
+  assert.equal(a.state, 'to_notify'); assert.equal(a.due, '2026-11-30')
+  assert.equal(L.reservationInfo({ ...r, notified_at: 'x' }, v, st, '2026-11-25').state, 'ready')
+  assert.equal(L.reservationInfo({ ...r, notified_at: 'x' }, v, st, '2026-11-27').state, 'to_remind')
+  assert.equal(L.reservationInfo({ ...r, notified_at: 'x', reminded_at: 'y' }, v, st, '2026-11-27').state, 'ready')
+  assert.equal(L.reservationInfo({ ...r, notified_at: 'x' }, v, st, '2026-12-01').state, 'overdue')
+  assert.equal(L.reservationInfo({ ...r, notified_at: 'x', due_date: '2026-12-10' }, v, st, '2026-12-01').state, 'ready')
+  // affiche déjà en vente : délai depuis la réservation, pas de « client à prévenir »
+  const b = L.reservationInfo(r, {}, st, '2026-11-02')
+  assert.equal(b.state, 'ready'); assert.equal(b.due, '2026-11-11')
+  assert.equal(L.reservationInfo({ ...r, status: 'sold' }, v, st, '2026-11-02').state, 'sold')
+})
+
+test('réservations : téléphone masqué / formaté, recherche, exemplaires réservés', () => {
+  assert.equal(L.maskPhone('0612345678'), '06 •• •• 56 78')
+  assert.equal(L.formatPhone('0612345678'), '06 12 34 56 78')
+  assert.equal(L.formatPhone('+33611111111'), '+33 6 11 11 11 11')
+  const r = { customer_name: 'Jean Dupont', customer_phone: '0612345678', number: 12 }
+  assert.ok(L.reservationMatches(r, { film: { title: 'Dune' }, reference_code: 'AF-0003' }, 'dupont'))
+  assert.ok(L.reservationMatches(r, null, '06 12 34'))
+  assert.ok(L.reservationMatches(r, { film: { title: 'Dune' } }, 'dune'))
+  assert.ok(!L.reservationMatches(r, null, 'martin'))
+  const list = [{ status: 'active', stock_id: 's1', quantity: 2 }, { status: 'sold', stock_id: 's1', quantity: 1 }, { status: 'active', stock_id: 's2', quantity: 1 }]
+  assert.equal(L.reservedQty(list, 's1'), 2)
+  assert.equal(L.addDays('2026-12-28', 7), '2027-01-04')
+  assert.equal(L.availability({ status: 'published', available_from: '2026-12-01', stocks: [{ quantity: 2 }] }, '2026-11-20'), 'upcoming')
+  assert.ok(L.isPubliclyVisible({ status: 'published', stocks: [{ id: 's1', quantity: 2, format_id: 1 }] }, new Set([1]), list) === false)
+})
+
+test('catalogue papier et classeur : pages à ajouter / à retirer', () => {
+  const F = (t) => ({ id: t, title: t, release_year: 2020 })
+  const mk = (id, title, qty, o = {}) => ({ id, film: F(title), reference_code: `AF-${id}`, status: 'published', prices: [], stocks: [{ id: `s${id}`, format_id: 1, location_id: 'l', quantity: qty }], binder_added_at: null, ...o })
+  const list = [mk('1', 'Zorro', 2), mk('2', 'Alien', 0, { binder_added_at: 'x' }), mk('3', 'Barbie', 3, { binder_added_at: 'x' }), mk('4', 'Cars', 1, { status: 'hidden', binder_added_at: 'x' }), mk('5', 'Dune', 0)]
+  assert.deepEqual(L.catalogueVisuals(list).map((v) => v.film.title), ['Barbie', 'Zorro'])
+  const t = L.binderTodo(list)
+  assert.deepEqual(t.toAdd.map((v) => v.id), ['1'])
+  assert.deepEqual(t.toRemove.map((v) => v.id), ['2', '4'])
+  const fm = [{ id: 1, label: 'Petit format', sort_order: 1, default_price_cents: 800 }, { id: 2, label: 'Grand format', sort_order: 2, default_price_cents: 1500 }]
+  assert.deepEqual(L.catalogueFormats(mk('9', 'X', 1, { prices: [{ format_id: 1, price_cents: 1000 }] }), fm), [{ label: 'Petit format', price: 1000 }])
+  // Tout est réservé → pas de page au catalogue, et la page déjà au classeur est à retirer
+  const resa = [{ status: 'active', stock_id: 's3', quantity: 3 }, { status: 'active', stock_id: 's1', quantity: 1 }, { status: 'sold', stock_id: 's1', quantity: 1 }]
+  assert.deepEqual(L.catalogueVisuals(list, resa).map((v) => v.film.title), ['Zorro'])
+  assert.ok(!L.inCatalogue(list[2], resa) && L.inCatalogue(list[0], resa))
+  assert.deepEqual(L.binderTodo(list, resa).toRemove.map((v) => v.id), ['2', '3', '4'])
+  const two = mk('8', 'Y', 0, { stocks: [{ id: 'a', format_id: 1, quantity: 1 }, { id: 'b', format_id: 2, quantity: 2 }] })
+  assert.deepEqual(L.catalogueFormats(two, fm, [{ status: 'active', stock_id: 'a', quantity: 1 }]), [{ label: 'Grand format', price: 1500 }])
+})
+
+test('caisse : totaux, espèces / carte, employés, prix modifiés, vendeurs', () => {
+  const mv = (who) => ({ actor_name: who, film_title: 'Dune', visual_ref: 'AF-0001', format_label: 'Petit format' })
+  const sales = [
+    { quantity: 1, unit_price_cents: 1200, list_price_cents: 1200, total_cents: 1200, buyer: 'customer', payment: 'cash', movement: mv('Léa'), created_at: '2026-11-30T10:00:00Z' },
+    { quantity: 2, unit_price_cents: 900, list_price_cents: 1200, total_cents: 1800, buyer: 'employee', payment: 'card', price_note: 'Prix employé', movement: mv('Tom'), created_at: '2026-11-30T11:00:00Z' },
+    { quantity: 1, unit_price_cents: 2000, list_price_cents: null, total_cents: 2000, buyer: 'customer', payment: 'card', movement: mv('Léa'), created_at: '2026-11-30T12:00:00Z' },
+  ]
+  const t = L.salesSummary(sales)
+  assert.equal(t.total, 5000); assert.equal(t.cash, 1200); assert.equal(t.card, 3800)
+  assert.equal(t.copies, 4); assert.equal(t.count, 3)
+  assert.equal(t.employee, 1800); assert.equal(t.employeeCount, 2)
+  assert.equal(t.changed, 1); assert.equal(t.gap, 600)
+  assert.deepEqual(t.bySeller.map((s) => [s.name, s.total, s.changed]), [['Léa', 3200, 0], ['Tom', 1800, 1]])
+  assert.ok(L.priceChanged(sales[1]) && !L.priceChanged(sales[0]) && !L.priceChanged(sales[2]))
+  const csv = L.salesCsv(sales)
+  assert.ok(csv.startsWith('﻿Date;Heure;Film'))
+  assert.ok(csv.includes('12,00;9,00;18,00;Carte;Employé;Prix employé;Tom'))
+})
+
+test('caisse : périodes à l’heure de Paris, sorties à vérifier', () => {
+  assert.equal(L.parisMidnightIso('2026-11-30'), '2026-11-29T23:00:00.000Z')   // hiver : UTC+1
+  assert.equal(L.parisMidnightIso('2026-07-14'), '2026-07-13T22:00:00.000Z')   // été : UTC+2
+  assert.equal(L.parisMidnightIso('2026-03-29'), '2026-03-28T23:00:00.000Z')   // jour du passage à l'heure d'été
+  assert.deepEqual(L.cashPeriod('today', '2026-11-30'), { from: '2026-11-30', to: '2026-12-01', label: 'Aujourd’hui' })
+  assert.deepEqual(L.cashPeriod('lastmonth', '2026-01-15'), { from: '2025-12-01', to: '2026-01-01', label: 'Mois dernier' })
+  assert.deepEqual(L.cashPeriod('month', '2026-11-30'), { from: '2026-11-01', to: '2026-12-01', label: 'Ce mois-ci' })
+  assert.equal(L.cashPeriod('all').from, null)
+  assert.ok(L.needsReview({ delta: -1, reason: 'damaged', reviewed_at: null }))
+  assert.ok(!L.needsReview({ delta: -1, reason: 'damaged', reviewed_at: 'x' }))
+  assert.ok(!L.needsReview({ delta: -1, reason: 'sale', reviewed_at: null }))
+  assert.ok(!L.needsReview({ delta: -2, reason: 'transfer', reviewed_at: null }))
+  assert.ok(!L.needsReview({ delta: 3, reason: 'inventory_correction', reviewed_at: null }))
+  assert.ok(L.needsReview({ delta: -3, reason: 'inventory_correction', reviewed_at: null }))
+  assert.ok(L.matchRoute('/espace-interne/caisse').name === 'cash')
+})
+
+test('caisse : période personnalisée (dates incluses, inversées, vides)', () => {
+  assert.deepEqual(L.cashPeriod('custom', '2026-11-30', { from: '2026-11-01', to: '2026-11-15' }),
+    { from: '2026-11-01', to: '2026-11-16', last: '2026-11-15', label: 'Du 1 nov. 2026 au 15 nov. 2026' })
+  assert.equal(L.cashPeriod('custom', '2026-11-30', { from: '2026-11-15', to: '2026-11-01' }).from, '2026-11-01')
+  assert.equal(L.cashPeriod('custom', '2026-11-30', { from: '2026-11-20', to: '2026-11-20' }).label, 'Le 20 nov. 2026')
+  assert.deepEqual(L.cashPeriod('custom', '2026-11-30', {}).from, '2026-11-01')
+  assert.equal(L.cashPeriod('custom', '2026-11-30', { from: 'x', to: '' }).to, '2026-12-01')
+})
+
+test('statistiques : tops, genres, évolution, heures, sortie du film, stock, réservations, vitrine', () => {
+  const film = (id, title, genres, rel) => ({ id, title, genres, release_date: rel, release_date_fr: rel })
+  const dune = film('f1', 'Dune', ['Science-Fiction', 'Aventure'], '2026-10-01')
+  const cars = film('f2', 'Cars', ['Animation'], '2006-06-14')
+  const manu = film('f3', 'Film maison', [], null)
+  const V = (id, f, extra = {}) => ({ id, film_id: f.id, film: f, reference_code: `AF-${id}`, status: 'published', created_at: '2026-01-01T10:00:00Z', stocks: [{ id: `s-${id}`, quantity: 0 }], ...extra })
+  const visuals = [V('v1', dune, { stocks: [{ id: 's-v1', quantity: 4 }] }), V('v2', cars), V('v3', manu, { stocks: [{ id: 's-v3', quantity: 2 }] }), V('v4', dune, { available_from: '2026-12-20', stocks: [{ id: 's-v4', quantity: 5 }] })]
+  const sale = (at, vid, f, qty, price, extra = {}) => ({ created_at: at, quantity: qty, unit_price_cents: price, list_price_cents: 1500, total_cents: qty * price, buyer: 'customer', payment: 'card',
+    movement: { visual_id: vid, film_id: f.id, film_title: f.title, visual_ref: `AF-${vid}`, format_label: 'Grand format' }, ...extra })
+  const sales = [
+    sale('2026-11-07T19:30:00Z', 'v1', dune, 2, 1500),                       // samedi 20 h 30 Paris
+    sale('2026-11-14T19:10:00Z', 'v1', dune, 1, 1000, { buyer: 'employee', payment: 'cash' }),
+    sale('2026-11-20T15:00:00Z', 'v2', cars, 1, 1500),
+    sale('2025-11-10T15:00:00Z', 'v2', cars, 2, 1500),                       // l'an dernier
+  ]
+  const arrivals = [{ visual_id: 'v1', delta: 6, created_at: '2026-10-28T10:00:00Z' }, { visual_id: 'v2', delta: 3, created_at: '2025-11-01T10:00:00Z' },
+    { visual_id: 'v3', delta: 2, created_at: '2026-01-05T10:00:00Z' }, { visual_id: 'v4', delta: 5, created_at: '2026-11-25T10:00:00Z' }]
+  const reservations = [
+    { visual_id: 'v4', status: 'active', quantity: 2, created_at: '2026-11-26T10:00:00Z' },
+    { visual_id: 'v1', status: 'sold', quantity: 1, created_at: '2026-11-02T10:00:00Z', closed_at: '2026-11-06T10:00:00Z' },
+    { visual_id: 'v1', status: 'cancelled', quantity: 1, created_at: '2026-11-03T10:00:00Z', closed_at: '2026-11-08T10:00:00Z' },
+  ]
+  const views = [{ visual_id: 'v3', day: '2026-11-10', views: 7 }, { visual_id: 'v1', day: '2026-11-10', views: 3 }, { visual_id: 'v3', day: '2026-10-01', views: 50 }]
+  const st = L.computeStats({ sales, visuals, arrivals, reservations, views, from: '2026-11-01', to: '2026-12-01', today: '2026-12-07' })
+  assert.equal(st.kpis.copies, 4); assert.equal(st.kpis.revenue, 5500); assert.equal(st.kpis.avgPrice, 1375)
+  assert.equal(st.kpis.discount, 500); assert.equal(st.kpis.employeeShare, 25); assert.equal(st.kpis.prevCopies, 2)
+  assert.deepEqual(st.topFilms.map((f) => [f.label, f.copies]), [['Dune', 3], ['Cars', 1]])
+  assert.deepEqual(st.genres.map((g) => [g.label, g.share]), [['Science-Fiction', 75], ['Animation', 25]])
+  assert.equal(st.unit, 'day'); assert.equal(st.timeline.length, 30)
+  assert.equal(st.timeline.find((t) => t.key === '2026-11-07').copies, 2)
+  assert.equal(st.timeline.find((t) => t.key === '2026-11-10').prevCopies, 2)
+  assert.equal(st.heat[5][20], 3)                        // deux samedis, 20 h (Paris)
+  assert.deepEqual(L.parisWeekHour('2026-07-04T18:30:00Z'), { weekday: 5, hour: 20 })   // été : UTC+2
+  assert.deepEqual(st.release.map((r) => r.copies), [0, 0, 3, 0, 1, 0])  // Dune : 1 à 3 mois ; Cars : plus d'un an
+  assert.equal(st.stock.received, 17); assert.equal(st.stock.sold, 6)   // v1 : 3 vendues + 4 en stock > 6 entrées
+  assert.deepEqual(st.stock.dormant.map((d) => [d.label, d.free]), [['Film maison', 2]])   // v4 « à venir » : jamais dormante
+  assert.deepEqual(st.stock.quick.map((q) => q.label), [])                                // Cars : épuisée en plus d'un an
+  assert.equal(st.reservations.total, 3); assert.equal(st.reservations.pickupRate, 50); assert.equal(st.reservations.avgWait, 4)
+  assert.deepEqual(st.reservations.preRelease, [{ label: 'Dune', copies: 2 }])
+  assert.equal(st.vitrine.total, 10)
+  assert.deepEqual(st.vitrine.notBought.map((r) => [r.label, r.views]), [['Film maison', 7]])
+  st.insights = st.insights.map((t) => t.replace(/\u00a0/g, ' '))   // espaces insécables
+  assert.ok(st.insights[0].startsWith('4 affiches vendues') && /\+100 %/.test(st.insights[0]), st.insights[0])
+  assert.ok(st.insights.some((t) => t.includes('« Dune » est le film le plus vendu')))
+  assert.ok(st.insights.some((t) => t.includes('« Science-Fiction » représente 75 %')))
+  assert.ok(st.insights.some((t) => t.includes('dort depuis plus de 90 jours')))
+  // épuisée vite : tout vendu en moins de 30 jours
+  const quick = L.computeStats({ sales: [sale('2026-11-20T15:00:00Z', 'v2', cars, 3, 1500)], visuals, arrivals: [{ visual_id: 'v2', delta: 3, created_at: '2026-11-10T10:00:00Z' }], today: '2026-12-07' })
+  assert.deepEqual(quick.stock.quick.map((q) => [q.label, q.days]), [['Cars', 10]])
+  // période « depuis le début » : pas de comparaison, découpage par mois si long
+  const all = L.computeStats({ sales, visuals, arrivals, today: '2026-12-07' })
+  assert.equal(all.kpis.hasPrev, false); assert.equal(all.unit, 'month'); assert.equal(all.kpis.copies, 6)
+  assert.deepEqual(L.statsBuckets('2026-11-01', '2026-12-01').unit, 'day')
+  assert.deepEqual(L.statsBuckets('2026-09-01', '2026-12-01').unit, 'week')
+  assert.equal(L.statsBuckets('2026-09-01', '2026-12-01').keys[0], '2026-08-31')   // lundi
 })

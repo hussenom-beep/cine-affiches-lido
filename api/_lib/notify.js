@@ -38,10 +38,11 @@ async function rest(method, path, body, prefer) {
   return data
 }
 
-/** Appareils à notifier. kind : 'sales' (Principal et Administrateurs actifs) | 'reservations' (tous les comptes actifs). */
+/** Appareils à notifier. kind : 'sales' (Principal et Administrateurs actifs) | 'reservations' (tous) | 'report' (Principal). */
 export async function subscriptionsFor(kind) {
   const base = 'push_subscriptions?select=endpoint,p256dh,auth,user_id,admin_profiles!inner(role,status)&admin_profiles.status=eq.active'
   if (kind === 'sales') return selectAsService(`${base}&notify_sales=is.true&admin_profiles.role=in.(owner,manager)`)
+  if (kind === 'report') return selectAsService(`${base}&notify_report=is.true&admin_profiles.role=eq.owner`)
   return selectAsService(`${base}&notify_reservations=is.true`)
 }
 
@@ -123,3 +124,50 @@ export function reservationMessage(due) {
 }
 
 export { vapidKeys }
+
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
+/** Mois précédent (heure de Paris) : { key: 'AAAA-MM', label: 'novembre', from, to } en jours AAAA-MM-JJ. */
+export function previousMonth(today = parisDay()) {
+  let [y, m] = today.split('-').map(Number)
+  m -= 1; if (m === 0) { m = 12; y -= 1 }
+  const pad = (n) => String(n).padStart(2, '0')
+  const nextY = m === 12 ? y + 1 : y, nextM = m === 12 ? 1 : m + 1
+  return { key: `${y}-${pad(m)}`, label: MONTHS[m - 1], from: `${y}-${pad(m)}-01`, to: `${nextY}-${pad(nextM)}-01` }
+}
+/** Minuit (heure de Paris) d'un jour, en instant UTC. */
+export function parisMidnight(day) {
+  for (const h of [-1, -2, 0, 1]) {
+    const d = new Date(Date.parse(`${day}T00:00:00Z`) + h * 3600_000)
+    if (parisDay(d) === day && parisDay(new Date(d.getTime() - 1)) !== day) return d.toISOString()
+  }
+  return `${day}T00:00:00Z`
+}
+
+/** Bilan du mois précédent, pour la notification du 1er (Principal). Sans montant par vendeur. */
+export async function monthlyReportMessage(today = parisDay()) {
+  const pm = previousMonth(today)
+  const sales = await selectAsService(`sales?created_at=gte.${encodeURIComponent(parisMidnight(pm.from))}&created_at=lt.${encodeURIComponent(parisMidnight(pm.to))}&select=movement_id,quantity,total_cents`)
+  const copies = (sales || []).reduce((t, s) => t + s.quantity, 0)
+  const total = (sales || []).reduce((t, s) => t + s.total_cents, 0)
+  let top = ''
+  if (sales?.length) {
+    const moves = await selectAsService(`stock_movements?id=in.(${sales.map((s) => s.movement_id).join(',')})&select=id,film_title`)
+    const byId = new Map((moves || []).map((m) => [m.id, m.film_title]))
+    const count = new Map()
+    for (const s of sales) { const t = byId.get(s.movement_id) || 'Affiche'; count.set(t, (count.get(t) || 0) + s.quantity) }
+    const [title, n] = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))[0]
+    top = `\nN° 1 : ${title} (${n})`
+  }
+  return {
+    month: pm.key,
+    message: { title: `Bilan de ${pm.label}`, url: `/espace-interne/statistiques?periode=lastmonth`, tag: `report-${pm.key}`,
+      body: copies ? `${copies} affiche${copies > 1 ? 's' : ''} vendue${copies > 1 ? 's' : ''} · ${euro(total)}${top}\nTouchez pour voir les statistiques.` : 'Aucune vente ce mois-ci. Touchez pour voir les statistiques.' },
+  }
+}
+
+/** Réserve (une seule fois) l'envoi du bilan du mois ; false s'il est déjà parti. */
+export async function claimMonthlyReport(monthKey) {
+  const rows = await rest('PATCH', `app_settings?or=(report_notified_month.is.null,report_notified_month.lt.${monthKey})&select=report_notified_month`,
+    { report_notified_month: monthKey }, 'return=representation')
+  return Array.isArray(rows) && rows.length > 0
+}

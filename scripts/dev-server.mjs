@@ -20,7 +20,7 @@ for (const file of ['.env.local', '.env']) {
 
 const vercel = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'))
 const toRegex = (src) => new RegExp('^' + src.replace(/\(\.\*\)/g, '(.*)') + '$')
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain' }
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' }
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`)
@@ -45,7 +45,7 @@ createServer(async (req, res) => {
     }
     const candidate = join(root, url.pathname)
     // Seuls les fichiers publics simples sont servis (jamais .env, SQL, tests…)
-    const servable = /^\/[\w-]+\.(html|svg|png|txt)$/.test(url.pathname)
+    const servable = /^\/[\w-]+\.(html|svg|png|txt|webmanifest)$/.test(url.pathname) || url.pathname === '/sw.js' || /^\/icons\/[\w-]+\.png$/.test(url.pathname)
     const file = servable && existsSync(candidate) && statSync(candidate).isFile() ? candidate : join(root, 'index.html')
     res.setHeader('content-type', types[extname(file)] || 'application/octet-stream')
     res.end(readFileSync(file))
@@ -54,4 +54,4 @@ createServer(async (req, res) => {
     res.statusCode = 500
     res.end('Erreur serveur')
   }
-}).listen(port, () => console.log(`Ciné Affiches : http://localhost:${port}  (administration : /espace-interne)`))
+}).listen(port, () => console.log(`Affiches Le Lido : http://localhost:${port}  (administration : /espace-interne)`))

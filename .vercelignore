@@ -1,0 +1,8 @@
+# Fichiers à ne PAS publier sur le site (documentation, SQL, tests, outils)
+supabase
+tests
+scripts
+docs
+*.md
+.env*
+node_modules

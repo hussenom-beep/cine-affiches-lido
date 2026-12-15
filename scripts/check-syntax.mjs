@@ -16,5 +16,8 @@ writeFileSync(file, scripts[0])
 execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' })
 console.log('✓ index.html : JavaScript valide')
 for (const f of readdirSync(join(root, 'api'))) if (f.endsWith('.js')) { execFileSync(process.execPath, ['--check', join(root, 'api', f)], { stdio: 'inherit' }); console.log(`✓ api/${f}`) }
-execFileSync(process.execPath, ['--check', join(root, 'api/_lib/supabase.js')], { stdio: 'inherit' })
-console.log('✓ api/_lib/supabase.js')
+for (const f of readdirSync(join(root, 'api/_lib'))) if (f.endsWith('.js')) { execFileSync(process.execPath, ['--check', join(root, 'api/_lib', f)], { stdio: 'inherit' }); console.log(`✓ api/_lib/${f}`) }
+execFileSync(process.execPath, ['--check', join(root, 'sw.js')], { stdio: 'inherit' })
+console.log('✓ sw.js')
+JSON.parse(readFileSync(join(root, 'manifest.webmanifest'), 'utf8'))
+console.log('✓ manifest.webmanifest')

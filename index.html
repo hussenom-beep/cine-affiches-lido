@@ -443,10 +443,58 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .notify-hour .select { width: auto; min-width: 96px; }
 .key-line .input { font-size: 12.5px; height: 42px; }
 .key-line p { margin-bottom: 4px; }
+/* Encadré « Compléter depuis TMDB » : icône, texte, bouton à la ligne */
+.sync-box { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.sync-box > svg { width: 18px; height: 18px; margin-top: 2px; }
+.sync-box > .btn { grid-column: 2; justify-self: start; }
 .alert.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
 .grid3 { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .role-pick { display: inline-flex; align-items: center; gap: 6px; }
 .select.sm { height: 36px; padding: 0 30px 0 10px; font-size: 13.5px; width: auto; }
+/* Statistiques */
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; margin-top: 14px; }
+.stat-card { min-width: 0; }
+.stat-card.wide { grid-column: 1 / -1; }
+.stat-card h2 { font-family: var(--display); font-size: 19px; font-weight: 600; margin-bottom: 12px; }
+.stat-card h3 { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 16px 0 8px; }
+.insights { padding: 16px 18px; background: var(--night); color: #f3ead8; border-color: var(--night); }
+.insights h2 { font-family: var(--display); font-size: 19px; color: var(--gold-300); display: flex; gap: 8px; align-items: center; }
+.insights ul { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; line-height: 1.45; }
+.trend { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; background: var(--surface-2); color: var(--ink-3); }
+.trend.up { background: var(--ok-bg); color: var(--ok); }
+.trend.down { background: var(--danger-bg); color: var(--danger); }
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bars li > a, .bars li > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "bar bar"; gap: 4px 12px; align-items: end; color: inherit; text-decoration: none; }
+.bars .bar-label { grid-area: label; } .bars .bar-value { grid-area: value; } .bars .bar-track { grid-area: bar; }
+.stat-card .hint { display: block; margin-top: 10px; }
+.bars li > a:hover .bar-label b { text-decoration: underline; }
+.bar-label { min-width: 0; display: flex; flex-direction: column; }
+.bar-label b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-label small { font-size: 11.5px; color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-track { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--gold-500), var(--accent)); }
+.bars.cool .bar-fill { background: linear-gradient(90deg, #9aa6b2, #5f6b78); }
+.bars.hot .bar-fill { background: linear-gradient(90deg, var(--accent), #c2410c); }
+.bar-value { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; text-align: right; }
+.bar-value small { font-weight: 600; color: var(--ink-4); margin-left: 4px; font-size: 12px; }
+.colchart { width: 100%; height: auto; display: block; }
+.colchart .col { fill: var(--gold-500); }
+.colchart .col:hover { fill: var(--accent); }
+.colchart .grid { stroke: var(--line); stroke-width: 1; }
+.colchart .tick { font-size: 10px; fill: var(--ink-4); font-family: inherit; }
+.colchart .prev { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.legend { margin-top: 8px; font-size: 12.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.legend .sw { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.legend .sw.col { background: var(--gold-500); }
+.legend .sw.prev { height: 0; border-top: 2px dashed var(--ink-3); border-radius: 0; }
+.heat { display: grid; grid-template-columns: 34px repeat(var(--cols), minmax(0, 1fr)); gap: 3px; overflow-x: auto; }
+.heat .hh { font-size: 10px; color: var(--ink-4); text-align: center; white-space: nowrap; }
+.heat .hd { font-size: 11.5px; font-weight: 700; color: var(--ink-3); align-self: center; }
+.heat .hc { aspect-ratio: 1; min-height: 16px; border-radius: 4px; background: color-mix(in srgb, var(--accent) calc(var(--a) * 100%), var(--surface-2)); font-size: 10px; font-weight: 800; color: #fff; display: grid; place-items: center; }
+.mini-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.mini-kpis > div { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.mini-kpis b { display: block; font-family: var(--display); font-size: 22px; font-variant-numeric: tabular-nums; }
+.mini-kpis span { display: block; font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
 .roles-help ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .seg.wrap-seg { flex-wrap: wrap; overflow: visible; }
 .seg.wrap-seg button { flex: 1 0 auto; }
@@ -996,6 +1044,7 @@ export function cashPeriod(key, today = todayParis(), custom = {}) {
     '7d': [addDays(today, -6), addDays(today, 1), '7 derniers jours'],
     month: [`${month}-01`, addDays(today, 1), 'Ce mois-ci'],
     lastmonth: [`${prevMonth}-01`, `${month}-01`, 'Mois dernier'],
+    year: [`${today.slice(0, 4)}-01-01`, addDays(today, 1), 'Cette année'],
     all: [null, null, 'Depuis le début'],
   }[key] || [today, addDays(today, 1), 'Aujourd’hui']
   return { from: r[0], to: r[1], label: r[2] }
@@ -1013,12 +1062,229 @@ export function salesCsv(sales) {
   return '\ufeff' + [head, ...rows].map((r) => r.map(esc).join(';')).join('\r\n')
 }
 
+/* ── Statistiques (Principal) ─────────────────────────────────────────── */
+const PARIS_PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
+const WD = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }
+export const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']
+const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+/** Jour de la semaine (0 = lundi) et heure, heure de Paris. */
+export function parisWeekHour(ts) {
+  const parts = Object.fromEntries(PARIS_PARTS.formatToParts(new Date(ts)).map((p) => [p.type, p.value]))
+  return { weekday: WD[parts.weekday] ?? 0, hour: Number(parts.hour) % 24 }
+}
+const addYears = (day, n) => { const [y, m, d] = day.split('-').map(Number); return `${y + n}-${String(m).padStart(2, '0')}-${String(m === 2 && d === 29 ? 28 : d).padStart(2, '0')}` }
+const mondayOf = (day) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7))
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0)
+export const RELEASE_BUCKETS = ['Avant la sortie', '1er mois', '1 à 3 mois', '3 mois à 1 an', 'Plus d’un an', 'Date inconnue']
+function releaseBucket(days) {
+  if (days === null) return 5
+  if (days < 0) return 0
+  if (days <= 30) return 1
+  if (days <= 91) return 2
+  if (days <= 365) return 3
+  return 4
+}
+/** Genre principal d'un film (le premier donné par TMDB), « Non classé » sinon. */
+export const mainGenre = (film) => film?.genres?.[0] || 'Non classé'
+
+/** Découpage de la période en jours, semaines ou mois selon sa longueur, avec libellés français. */
+export function statsBuckets(from, to) {
+  const span = daysBetween(from, to)
+  const unit = span <= 31 ? 'day' : span <= 140 ? 'week' : 'month'
+  const keyOf = (day) => (unit === 'day' ? day : unit === 'week' ? mondayOf(day) : day.slice(0, 7))
+  const keys = []
+  for (let d = from; d < to; d = addDays(d, 1)) { const k = keyOf(d); if (keys[keys.length - 1] !== k) keys.push(k) }
+  const label = (k) => {
+    const [y, m, dd] = k.split('-').map(Number)
+    if (unit === 'month') return `${MONTHS_SHORT[m - 1]} ${String(y).slice(2)}`
+    return `${unit === 'week' ? 'sem. ' : ''}${dd} ${MONTHS_SHORT[m - 1]}`
+  }
+  return { unit, keys, keyOf, label }
+}
+
+/**
+ * Toutes les statistiques d'une période (jours AAAA-MM-JJ, fin exclue ; from null = depuis le début).
+ * Aucune statistique par vendeur.
+ */
+export function computeStats({ sales = [], visuals = [], arrivals = [], reservations = [], views = [], settings = {}, from = null, to = null, today = todayParis(), dormantDays = 90, quickDays = 30 }) {
+  const day = (s) => parisDay(s.created_at)
+  const visualById = new Map(visuals.map((v) => [v.id, v]))
+  const filmById = new Map()
+  for (const v of visuals) if (v.film) filmById.set(v.film.id || v.film_id, v.film)
+  const filmOf = (s) => filmById.get(s.movement?.film_id) || visualById.get(s.movement?.visual_id)?.film || null
+  const firstSaleDay = sales.length ? sales.map(day).sort()[0] : today
+  const start = from || (firstSaleDay < today ? firstSaleDay : today)
+  const end = to || addDays(today, 1)
+  const inPeriod = (d) => d >= start && d < end
+  const cur = sales.filter((s) => inPeriod(day(s)))
+  const prevStart = addYears(start, -1), prevEnd = addYears(end, -1)
+  const prev = from ? sales.filter((s) => { const d = day(s); return d >= prevStart && d < prevEnd }) : []
+
+  // Chiffres clés
+  const sum = (list, f) => list.reduce((t, x) => t + f(x), 0)
+  const copies = sum(cur, (s) => s.quantity), revenue = sum(cur, (s) => s.total_cents)
+  const discounted = cur.filter((s) => priceChanged(s) && s.unit_price_cents < s.list_price_cents)
+  const kpis = {
+    copies, revenue, count: cur.length, avgPrice: copies ? Math.round(revenue / copies) : 0,
+    discount: sum(discounted, (s) => (s.list_price_cents - s.unit_price_cents) * s.quantity), discountCount: discounted.length,
+    employeeCopies: sum(cur.filter((s) => s.buyer === 'employee'), (s) => s.quantity),
+    cash: sum(cur.filter((s) => s.payment === 'cash'), (s) => s.total_cents), card: sum(cur.filter((s) => s.payment === 'card'), (s) => s.total_cents),
+    prevCopies: sum(prev, (s) => s.quantity), prevRevenue: sum(prev, (s) => s.total_cents), hasPrev: Boolean(from),
+  }
+  kpis.employeeShare = pct(kpis.employeeCopies, copies)
+
+  // Tops
+  const group = (list, keyFn, init) => {
+    const m = new Map()
+    for (const s of list) { const k = keyFn(s); const g = m.get(k) || { key: k, ...init(s), copies: 0, revenue: 0 }; g.copies += s.quantity; g.revenue += s.total_cents; m.set(k, g) }
+    return [...m.values()].sort((a, b) => b.copies - a.copies || b.revenue - a.revenue || COLLATOR.compare(a.label, b.label))
+  }
+  const topFilms = group(cur, (s) => s.movement?.film_id || s.movement?.film_title, (s) => ({ label: s.movement?.film_title || 'Affiche' })).slice(0, 10)
+  const topVisuals = group(cur, (s) => s.movement?.visual_id, (s) => ({ label: s.movement?.film_title || 'Affiche', ref: s.movement?.visual_ref || '', visualId: s.movement?.visual_id })).slice(0, 10)
+  const formats = group(cur, (s) => s.movement?.format_label || '—', (s) => ({ label: s.movement?.format_label || '—' }))
+  const genres = group(cur, (s) => mainGenre(filmOf(s)), (s) => ({ label: mainGenre(filmOf(s)) }))
+  for (const g of genres) g.share = pct(g.copies, copies)
+
+  // Évolution (et même période l'an dernier)
+  const b = statsBuckets(start, end)
+  const timeline = b.keys.map((k) => ({ key: k, label: b.label(k), copies: 0, revenue: 0, prevCopies: 0 }))
+  const idx = new Map(timeline.map((t, i) => [t.key, i]))
+  for (const s of cur) { const t = timeline[idx.get(b.keyOf(day(s)))]; if (t) { t.copies += s.quantity; t.revenue += s.total_cents } }
+  for (const s of prev) { const d = addYears(day(s), 1); if (d >= start && d < end) { const t = timeline[idx.get(b.keyOf(d))]; if (t) t.prevCopies += s.quantity } }
+
+  // Jours × heures
+  const heat = Array.from({ length: 7 }, () => Array(24).fill(0))
+  const byWeekday = Array(7).fill(0)
+  for (const s of cur) { const { weekday, hour } = parisWeekHour(s.created_at); heat[weekday][hour] += s.quantity; byWeekday[weekday] += s.quantity }
+  const usedHours = heat.flatMap((row) => row.map((v, h) => (v ? h : null))).filter((h) => h !== null)
+  const hours = { from: Math.min(10, ...usedHours), to: Math.max(23, ...usedHours) }
+
+  // Moment de la vente par rapport à la sortie du film (en France si connue)
+  const release = RELEASE_BUCKETS.map((label) => ({ label, copies: 0 }))
+  for (const s of cur) {
+    const f = filmOf(s), rd = f?.release_date_fr || f?.release_date
+    release[releaseBucket(rd ? daysBetween(String(rd).slice(0, 10), day(s)) : null)].copies += s.quantity
+  }
+  for (const r of release) r.share = pct(r.copies, copies)
+
+  // Santé du stock (depuis le début)
+  const firstIn = new Map(), received = new Map()
+  for (const a of arrivals) {
+    const d = parisDay(a.created_at)
+    if (!firstIn.has(a.visual_id) || d < firstIn.get(a.visual_id)) firstIn.set(a.visual_id, d)
+    received.set(a.visual_id, (received.get(a.visual_id) || 0) + a.delta)
+  }
+  const soldAll = new Map(), lastSale = new Map()
+  for (const s of sales) {
+    const id = s.movement?.visual_id, d = day(s)
+    soldAll.set(id, (soldAll.get(id) || 0) + s.quantity)
+    if (!lastSale.has(id) || d > lastSale.get(id)) lastSale.set(id, d)
+  }
+  const delays = cur.map((s) => { const f = firstIn.get(s.movement?.visual_id); return f && f <= day(s) ? daysBetween(f, day(s)) : null }).filter((x) => x !== null)
+  const avgDaysToSell = delays.length ? Math.round(delays.reduce((t, x) => t + x, 0) / delays.length) : null
+  // Reçu : entrées enregistrées, ou au moins « vendu + en stock » (historique effacé, stock d'avant l'appli…)
+  for (const v of visuals) {
+    const atLeast = (soldAll.get(v.id) || 0) + v.stocks.reduce((t, x) => t + x.quantity, 0)
+    if ((received.get(v.id) || 0) < atLeast) received.set(v.id, atLeast)
+  }
+  const sellThrough = new Map()
+  for (const v of visuals) {
+    const g = mainGenre(v.film), e = sellThrough.get(g) || { label: g, received: 0, sold: 0 }
+    e.received += received.get(v.id) || 0; e.sold += soldAll.get(v.id) || 0; sellThrough.set(g, e)
+  }
+  const genreSellThrough = [...sellThrough.values()].filter((e) => e.received > 0)
+    .map((e) => ({ ...e, rate: Math.min(100, pct(e.sold, e.received)) })).sort((a, b) => b.rate - a.rate || b.sold - a.sold)
+  const totalReceived = [...received.values()].reduce((t, x) => t + x, 0), totalSold = [...soldAll.values()].reduce((t, x) => t + x, 0)
+  const activeResa = reservations.filter((r) => r.status === 'active')
+  const dormant = [], quick = []
+  for (const v of visuals) {
+    const stock = v.stocks.reduce((t, x) => t + x.quantity, 0)
+    const reservedQ = activeResa.filter((r) => r.visual_id === v.id).reduce((t, r) => t + r.quantity, 0)
+    const free = stock - reservedQ
+    const ref = lastSale.get(v.id) || firstIn.get(v.id) || parisDay(v.created_at)
+    if (v.status === 'published' && free > 0 && ref && !isUpcoming(v, today)) {
+      const days = daysBetween(ref, today)
+      if (days >= dormantDays) dormant.push({ visualId: v.id, label: v.film?.title || 'Affiche', ref: v.reference_code, free, days, everSold: soldAll.has(v.id) })
+    }
+    const fi = firstIn.get(v.id), ls = lastSale.get(v.id)
+    if (stock === 0 && fi && ls && (soldAll.get(v.id) || 0) > 0) {
+      const days = daysBetween(fi, ls)
+      if (days <= quickDays) quick.push({ visualId: v.id, label: v.film?.title || 'Affiche', ref: v.reference_code, sold: soldAll.get(v.id), days })
+    }
+  }
+  dormant.sort((a, b) => b.days - a.days || COLLATOR.compare(a.label, b.label))
+  quick.sort((a, b) => a.days - b.days || b.sold - a.sold)
+  const stock = { received: totalReceived, sold: totalSold, rate: Math.min(100, pct(totalSold, totalReceived)), avgDaysToSell, genreSellThrough, dormant, quick, dormantDays, quickDays }
+
+  // Réservations (créées pendant la période)
+  const resa = reservations.filter((r) => inPeriod(parisDay(r.created_at)))
+  const sold = resa.filter((r) => r.status === 'sold'), cancelled = resa.filter((r) => r.status === 'cancelled')
+  const waits = sold.filter((r) => r.closed_at).map((r) => {
+    const v = visualById.get(r.visual_id), c = parisDay(r.created_at)
+    const startWait = v?.available_from && v.available_from > c ? v.available_from : c
+    return Math.max(0, daysBetween(startWait, parisDay(r.closed_at)))
+  })
+  const preRelease = new Map()
+  for (const r of resa) {
+    const v = visualById.get(r.visual_id)
+    if (v?.available_from && parisDay(r.created_at) < v.available_from) {
+      const k = v.film?.title || 'Affiche'; preRelease.set(k, (preRelease.get(k) || 0) + r.quantity)
+    }
+  }
+  const overdueNow = activeResa.filter((r) => reservationInfo(r, visualById.get(r.visual_id), settings, today).state === 'overdue').length
+  const reservationsStats = {
+    total: resa.length, sold: sold.length, cancelled: cancelled.length, active: resa.filter((r) => r.status === 'active').length,
+    pickupRate: sold.length + cancelled.length ? pct(sold.length, sold.length + cancelled.length) : null,
+    avgWait: waits.length ? Math.round(waits.reduce((t, x) => t + x, 0) / waits.length) : null, overdueNow,
+    preRelease: [...preRelease.entries()].map(([label, copies]) => ({ label, copies })).sort((a, b) => b.copies - a.copies || COLLATOR.compare(a.label, b.label)).slice(0, 5),
+  }
+
+  // Vitrine : fiches ouvertes
+  const viewsBy = new Map()
+  let totalViews = 0
+  for (const w of views) if (inPeriod(w.day)) { viewsBy.set(w.visual_id, (viewsBy.get(w.visual_id) || 0) + w.views); totalViews += w.views }
+  const soldIn = new Map()
+  for (const s of cur) soldIn.set(s.movement?.visual_id, (soldIn.get(s.movement?.visual_id) || 0) + s.quantity)
+  const viewRows = [...viewsBy.entries()].map(([id, n]) => { const v = visualById.get(id); return { visualId: id, label: v?.film?.title || 'Affiche', ref: v?.reference_code || '', views: n, sold: soldIn.get(id) || 0 } })
+    .sort((a, b) => b.views - a.views || COLLATOR.compare(a.label, b.label))
+  const vitrine = { total: totalViews, top: viewRows.slice(0, 10), notBought: viewRows.filter((r) => r.views >= 5 && r.sold === 0).slice(0, 10) }
+
+  // Phrases automatiques
+  const insights = []
+  const money = (c) => formatPrice(c)
+  if (copies) {
+    let t = `${plural(copies, 'affiche vendue', 'affiches vendues')} pour ${money(revenue)}`
+    if (kpis.hasPrev && kpis.prevCopies) {
+      const d = Math.round(((copies - kpis.prevCopies) / kpis.prevCopies) * 100)
+      t += d === 0 ? ', autant que l’an dernier à la même période' : `, soit ${d > 0 ? '+' : '−'}${Math.abs(d)} % par rapport à la même période l’an dernier`
+    }
+    insights.push(t + '.')
+    if (topFilms[0]) insights.push(`« ${topFilms[0].label} » est le film le plus vendu (${plural(topFilms[0].copies, 'affiche')}).`)
+    const g = genres.find((x) => x.label !== 'Non classé')
+    if (g && g.share >= 15) insights.push(`Le genre « ${g.label} » représente ${g.share} % des affiches vendues.`)
+    const wd = byWeekday.indexOf(Math.max(...byWeekday))
+    const row = heat[wd], h = row.indexOf(Math.max(...row))
+    if (copies >= 5) insights.push(`Le jour le plus fort est le ${WEEKDAYS[wd]}, surtout entre ${h} h et ${(h + 1) % 24} h.`)
+    const topRel = release.slice(0, 5).reduce((a, r) => (r.copies > a.copies ? r : a), { copies: 0 })
+    if (topRel.copies && topRel.share >= 40) insights.push(topRel.label === 'Avant la sortie' ? `${topRel.share} % des affiches sont vendues avant la sortie du film en salles.` : `${topRel.share} % des affiches se vendent quand le film est sorti depuis ${topRel.label === '1er mois' ? 'moins d’un mois' : topRel.label.toLowerCase()}.`)
+    if (kpis.discountCount) insights.push(`Remises accordées : ${money(kpis.discount)} (${plural(kpis.discountCount, 'vente')} à prix réduit).`)
+  } else insights.push('Aucune vente sur cette période.')
+  if (dormant.length) insights.push(`${plural(dormant.length, 'affiche dort', 'affiches dorment')} depuis plus de ${dormantDays} jours : à mettre en avant ou à proposer en remise.`)
+  if (quick.length) insights.push(`${plural(quick.length, 'affiche s’est épuisée', 'affiches se sont épuisées')} en moins de ${quickDays} jours : à recommander.`)
+  if (vitrine.notBought[0]) insights.push(`« ${vitrine.notBought[0].label} » est souvent regardée sur la vitrine (${vitrine.notBought[0].views} fois) mais pas achetée.`)
+  if (reservationsStats.pickupRate !== null && reservationsStats.sold + reservationsStats.cancelled >= 3) insights.push(`${reservationsStats.pickupRate} % des clients qui réservent viennent chercher leur affiche.`)
+
+  // Espaces insécables avant « % » et « h » (pas de « % » seul en début de ligne)
+  for (let i = 0; i < insights.length; i++) insights[i] = insights[i].replace(/ (%|h\b)/g, '\u00a0$1')
+  return { from: start, to: end, kpis, topFilms, topVisuals, formats, genres, timeline, unit: b.unit, heat, byWeekday, hours, release, stock, reservations: reservationsStats, vitrine, insights }
+}
+
 /* ── Adresses (routage) ──────────────────────────────────────────────── */
 export const ADMIN_BASE = '/espace-interne'
 const ADMIN_ROUTES = [
   ['', 'dashboard'], ['/stock', 'stock'], ['/reservations', 'reservations'], ['/ajouter', 'add'], ['/affiche/:id', 'visual'],
   ['/emplacements', 'locations'], ['/emplacements/:id', 'location'], ['/historique', 'history'],
-  ['/inventaire', 'inventory'], ['/catalogue-papier', 'catalogue'], ['/caisse', 'cash'], ['/reglages', 'settings'], ['/administrateurs', 'admins'],
+  ['/inventaire', 'inventory'], ['/catalogue-papier', 'catalogue'], ['/caisse', 'cash'], ['/statistiques', 'stats'], ['/reglages', 'settings'], ['/administrateurs', 'admins'],
   ['/mot-de-passe-oublie', 'forgot'], ['/nouveau-mot-de-passe', 'recovery'], ['/activation', 'activation'],
   ['/initialisation', 'setup'],
 ]
@@ -1191,6 +1457,8 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
   plusSquare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  chart: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>',
   banknote: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
   card: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
@@ -1499,6 +1767,10 @@ const api = {
   settings: async () => ok(await sb.from('app_settings').select('*').single()),
   admins: async () => ok(await sb.from('admin_profiles').select('*').order('created_at')),
   reservations: () => fetchAll((a, b) => sb.from('reservations').select('*').order('created_at', { ascending: false }).range(a, b)),
+  /** Statistiques (Principal) : entrées de stock et vues de la vitrine. */
+  arrivals: () => fetchAll((a, b) => sb.from('stock_movements').select('visual_id, film_id, delta, created_at')
+    .eq('reason', 'stock_in').gt('delta', 0).order('id').range(a, b)),
+  views: () => fetchAll((a, b) => sb.from('visual_views').select('visual_id, day, views').order('day').range(a, b)),
   movements: async (q = {}) => {
     // Montants : demandés seulement par les administrateurs (la base ne les renvoie de toute façon qu'à eux).
     let r = sb.from('stock_movements').select(q.withSales ? '*, sale:sales(*)' : '*').order('id', { ascending: false }).limit(q.limit || 50)
@@ -1516,7 +1788,7 @@ const api = {
   },
   /** Ventes encaissées (administrateurs et principal : la base ne renvoie rien aux employés). */
   sales: ({ from, to } = {}) => fetchAll((a, b) => {
-    let r = sb.from('sales').select('*, movement:stock_movements(created_at, film_title, visual_ref, visual_id, format_label, location_name, actor_name, note)')
+    let r = sb.from('sales').select('*, movement:stock_movements(created_at, film_title, film_id, visual_ref, visual_id, format_label, location_name, actor_name, note)')
     if (from) r = r.gte('created_at', from)
     if (to) r = r.lt('created_at', to)
     return r.order('created_at', { ascending: false }).range(a, b)
@@ -1792,6 +2064,17 @@ function renderPublicResults(appendOnly = false) {
   setHTML(box, html`<div class="grid-posters">${results.slice(0, PUB.limit).map((v, i) => html`<div class="${appendOnly ? '' : 'anim-rise'}" style="animation-delay:${Math.min(i, 12) * 22}ms">${posterCard(v, i)}</div>`)}</div>`)
 }
 
+/**
+ * Statistiques : +1 vue pour cette fiche, une seule fois par affichage de la page.
+ * Rien n'est stocké sur l'appareil du visiteur (ni cookie, ni mémoire du navigateur).
+ */
+const VIEWED = new Set()
+function countView(visualId) {
+  if (VIEWED.has(visualId) || !sb) return
+  VIEWED.add(visualId)
+  sb.rpc('record_view', { p_visual_id: visualId }).then(() => {}, () => {})
+}
+
 function syncPublicDetail(visualId) {
   if (!visualId) {
     if (PUB.detail) { PUB.closingByRoute = true; PUB.detail.close(); PUB.closingByRoute = false }
@@ -1805,6 +2088,7 @@ function syncPublicDetail(visualId) {
     navigate('/', { replace: true })
     return
   }
+  countView(v.visual_id)
   const s = PUB.settings
   const others = otherVisualsOfFilm(PUB.catalog, v)
   const y = yearOf(v)
@@ -2023,8 +2307,8 @@ async function renderAdmin(route) {
   main.replaceChildren(page)
   ADM.refreshView = null
   const fn = ADMIN_PAGES[route.name]
-  if ((route.name === 'admins' && !isOwner()) || (route.name === 'cash' && !isManager())) {
-    setHTML(page, html`<div class="empty"><div class="ico">${icon('shield')}</div><h3>${route.name === 'cash' ? 'Réservé aux administrateurs' : 'Réservé au principal'}</h3><p>${route.name === 'cash' ? 'Les montants encaissés sont visibles par les rôles Administrateur et Principal.' : 'Seul le principal gère les comptes et les rôles.'}</p></div>`)
+  if (((route.name === 'admins' || route.name === 'stats') && !isOwner()) || (route.name === 'cash' && !isManager())) {
+    setHTML(page, html`<div class="empty"><div class="ico">${icon('shield')}</div><h3>${route.name === 'cash' ? 'Réservé aux administrateurs' : 'Réservé au principal'}</h3><p>${route.name === 'cash' ? 'Les montants encaissés sont visibles par les rôles Administrateur et Principal.' : route.name === 'stats' ? 'Les statistiques sont visibles uniquement par le principal.' : 'Seul le principal gère les comptes et les rôles.'}</p></div>`)
     return
   }
   try { await fn(page, route.params) } catch (e) { console.error(e); setHTML(page, html`<div class="alert error">${errMsg(e)}</div>`) }
@@ -2037,6 +2321,7 @@ const NAV = [
   ['locations', '/emplacements', 'pin', 'Emplacements'],
   ['history', '/historique', 'history', 'Historique', 'Historique'],
   ['cash', '/caisse', 'wallet', 'Caisse', null, 'manager'],
+  ['stats', '/statistiques', 'chart', 'Statistiques', null, 'owner'],
   ['catalogue', '/catalogue-papier', 'book', 'Catalogue papier'],
   ['inventory', '/inventaire', 'printer', 'Liste de stock'],
   ['settings', '/reglages', 'settings', 'Réglages'],
@@ -2673,7 +2958,7 @@ async function enablePush(prefs = {}) {
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) })
   const j = sub.toJSON()
   await api.rpc('save_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: device.label(),
-    p_sales: prefs.sales ?? true, p_reservations: prefs.reservations ?? true })
+    p_sales: prefs.sales ?? true, p_reservations: prefs.reservations ?? true, p_report: prefs.report ?? true })
   return sub
 }
 async function disablePush() {
@@ -2716,7 +3001,7 @@ async function mountNotifCard(box, owner) {
     const standalone = device.standalone()
     let sub = null, mine = []
     if (supported) sub = await currentPushSubscription()
-    try { mine = ok(await sb.from('push_subscriptions').select('endpoint, device, notify_sales, notify_reservations')) || [] } catch { mine = [] }
+    try { mine = ok(await sb.from('push_subscriptions').select('endpoint, device, notify_sales, notify_reservations, notify_report')) || [] } catch { mine = [] }
     const row = sub && mine.find((m) => m.endpoint === sub.endpoint)
     const others = mine.filter((m) => m.endpoint !== sub?.endpoint)
     const what = html`<ul class="muted small notif-what">
@@ -2741,7 +3026,8 @@ async function mountNotifCard(box, owner) {
       body = html`<div class="alert ok">${icon('checkCircle')} Activées sur cet appareil (${row.device || device.label()}).</div>
         <div class="stack tight" style="margin-top:4px">
           ${owner ? switchHtml('notify_sales', row.notify_sales, 'Chaque vente', 'Montant, paiement et prix modifié.') : ''}
-          ${switchHtml('notify_reservations', row.notify_reservations, 'Clients à prévenir', `Chaque jour ${notifyHourText()}, tant que ce n’est pas fait.`)}</div>
+          ${switchHtml('notify_reservations', row.notify_reservations, 'Clients à prévenir', `Chaque jour ${notifyHourText()}, tant que ce n’est pas fait.`)}
+          ${isOwner() ? switchHtml('notify_report', row.notify_report !== false, 'Bilan du mois', `Le 1er de chaque mois ${notifyHourText()} : ventes du mois écoulé (statistiques).`) : ''}</div>
         <div class="row wrap" style="gap:8px;margin-top:12px"><button class="btn btn-secondary sm" data-act="test">${icon('bell')} Envoyer un essai</button>
           <button class="btn btn-ghost sm" data-act="off">${icon('ban')} Désactiver sur cet appareil</button></div>`
     } else {
@@ -2800,11 +3086,11 @@ async function mountNotifCard(box, owner) {
       } catch (err) { toast(errMsg(err), 'error') }
       return draw()
     }
-    if (n !== 'notify_sales' && n !== 'notify_reservations') return
+    if (!['notify_sales', 'notify_reservations', 'notify_report'].includes(n)) return
     const sub = await currentPushSubscription()
     if (!sub) return draw()
     const val = (name) => $(`[name="${name}"]`, box)?.checked ?? true
-    try { await enablePush({ sales: val('notify_sales'), reservations: val('notify_reservations') }); toast('Préférence enregistrée.') }
+    try { await enablePush({ sales: val('notify_sales'), reservations: val('notify_reservations'), report: val('notify_report') }); toast('Préférence enregistrée.') }
     catch (err) { toast(errMsg(err), 'error'); draw() }
   })
   await draw()
@@ -3936,6 +4222,225 @@ ADMIN_PAGES.reservations = async (page) => {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
+   N ter. STATISTIQUES (Principal uniquement)
+   Ventes, genres, moments de vente, stock, réservations, vitrine.
+   Aucune statistique par vendeur. Calculs : computeStats (partie logique).
+   ═══════════════════════════════════════════════════════════════════════ */
+const STAT_PERIODS = [['7d', '7 jours'], ['month', 'Ce mois'], ['lastmonth', 'Mois dernier'], ['year', 'Cette année'], ['all', 'Tout'], ['custom', 'Dates…']]
+
+/** Variation par rapport à l'an dernier : « +12 % » / « −5 % » (rien si pas de comparaison). */
+function trendHtml(now, before, has) {
+  if (!has || !before) return ''
+  const d = Math.round(((now - before) / before) * 100)
+  return html`<span class="trend ${d > 0 ? 'up' : d < 0 ? 'down' : ''}" title="Par rapport à la même période l’an dernier">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} %</span>`
+}
+
+/** Barres horizontales (classements). */
+function barRows(items, { value = (x) => x.copies, label = (x) => x.label, right = (x) => plural(x.copies, 'affiche'), sub = null, href = null, tone = '' } = {}) {
+  if (!items.length) return html`<p class="muted small">Rien à afficher sur cette période.</p>`
+  const max = Math.max(...items.map(value), 1)
+  return html`<ol class="bars ${tone}">${items.map((x, i) => {
+    const inner = html`<span class="bar-label"><b>${label(x)}</b>${sub ? html`<small>${sub(x)}</small>` : ''}</span>
+      <span class="bar-track"><span class="bar-fill" style="width:${Math.max(2, Math.round((value(x) / max) * 100))}%"></span></span>
+      <span class="bar-value">${right(x)}</span>`
+    return html`<li style="--i:${i}">${href && href(x) ? html`<a href="${href(x)}">${inner}</a>` : html`<div>${inner}</div>`}</li>`
+  })}</ol>`
+}
+
+/** Colonnes de l'évolution, avec la même période l'an dernier en pointillés. */
+function columnChart(timeline, showPrev) {
+  const W = 640, H = 200, pad = { l: 30, r: 8, t: 12, b: 28 }
+  const n = timeline.length || 1
+  const max = Math.max(1, ...timeline.map((t) => Math.max(t.copies, showPrev ? t.prevCopies : 0)))
+  const step = (W - pad.l - pad.r) / n, bw = Math.max(2, Math.min(28, step * 0.62))
+  const y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / max)
+  const ticks = [0, Math.ceil(max / 2), max].filter((v, i, a) => a.indexOf(v) === i)
+  const labelEvery = Math.ceil(n / 8)
+  const prevPts = timeline.map((t, i) => `${(pad.l + step * i + step / 2).toFixed(1)},${y(t.prevCopies).toFixed(1)}`).join(' ')
+  return html`<svg class="colchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Évolution des ventes">
+    ${ticks.map((v) => html`<g><line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end" class="tick">${v}</text></g>`)}
+    ${timeline.map((t, i) => html`<g><rect x="${(pad.l + step * i + (step - bw) / 2).toFixed(1)}" y="${y(t.copies).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - pad.b - y(t.copies)).toFixed(1)}" rx="3" class="col"><title>${t.label} : ${plural(t.copies, 'affiche')}${showPrev ? ` (l’an dernier : ${t.prevCopies})` : ''}</title></rect>
+      ${i % labelEvery === 0 ? html`<text x="${(pad.l + step * i + step / 2).toFixed(1)}" y="${H - 9}" text-anchor="middle" class="tick">${t.label}</text>` : ''}</g>`)}
+    ${showPrev && timeline.some((t) => t.prevCopies) ? html`<polyline points="${prevPts}" class="prev"/>` : ''}
+  </svg>`
+}
+
+/** Carte jours × heures. */
+function heatmapHtml(heat, hours) {
+  const max = Math.max(1, ...heat.flat())
+  const hs = []; for (let h = hours.from; h <= hours.to; h++) hs.push(h)
+  return html`<div class="heat" style="--cols:${hs.length}" role="table" aria-label="Ventes par jour et par heure">
+    <span></span>${hs.map((h) => html`<span class="hh">${h % 2 === 0 ? `${h}h` : ''}</span>`)}
+    ${WEEKDAYS.map((d, w) => html`<span class="hd">${d.slice(0, 3)}.</span>${hs.map((h) => {
+      const v = heat[w][h]
+      return html`<span class="hc" style="--a:${v ? (0.18 + 0.82 * v / max).toFixed(2) : 0}" title="${d} ${h} h : ${plural(v, 'affiche')}">${v || ''}</span>`
+    })}`)}</div>`
+}
+
+ADMIN_PAGES.stats = async (page) => {
+  const start = STAT_PERIODS.some(([k]) => k === qs().get('periode')) ? qs().get('periode') : 'month'
+  const today = todayParis()
+  const init = cashPeriod('custom', today, { from: qs().get('du'), to: qs().get('au') })
+  setHTML(page, html`${pageHead('Statistiques', 'Ventes, genres, moments de vente, stock, réservations et vitrine. Visible uniquement par le principal.')}
+    <div class="row between wrap" style="gap:10px">${segHtml('period', start, STAT_PERIODS, 'wrap-seg')}
+      <div class="row" style="gap:8px"><button class="btn btn-secondary" data-pdf>${icon('download')} Bilan PDF</button></div></div>
+    <div class="row wrap cash-dates ${start === 'custom' ? '' : 'hidden'}" data-dates>
+      <div class="field"><label for="sd-from">Du</label><input class="input" type="date" id="sd-from" value="${init.from}" max="${today}"></div>
+      <div class="field"><label for="sd-to">Au (inclus)</label><input class="input" type="date" id="sd-to" value="${init.last}" max="${today}"></div></div>
+    <div data-sync></div>
+    <div data-stats style="margin-top:18px"><div class="boot" style="min-height:200px"><span class="spinner"></span></div></div>`)
+
+  let data = null, current = null
+  const period = () => cashPeriod(segValue(page, 'period') || 'month', todayParis(), { from: $('#sd-from', page).value, to: $('#sd-to', page).value })
+  const saveUrl = () => {
+    const key = segValue(page, 'period'), u = new URL(location.href)
+    u.searchParams.set('periode', key)
+    if (key === 'custom') { const p = period(); u.searchParams.set('du', p.from); u.searchParams.set('au', p.last) } else { u.searchParams.delete('du'); u.searchParams.delete('au') }
+    history.replaceState(history.state, '', u)
+  }
+
+  // Films sans date de sortie en France / genres : proposition de compléter depuis TMDB
+  const drawSync = () => {
+    const missing = new Set(ADM.visuals.filter((v) => v.film?.tmdb_id && !v.film?.tmdb_synced_at).map((v) => v.film.id)).size
+    setHTML($('[data-sync]', page), missing ? html`<div class="alert info sync-box" style="margin-top:14px">${icon('info')}<span class="grow">${plural(missing, 'film n’a', 'films n’ont')} pas encore de date de sortie en France ni de genre vérifiés (films ajoutés avant les statistiques).</span>
+      <button class="btn btn-secondary sm" data-act="sync">${icon('refresh')} Compléter depuis TMDB</button></div>` : '')
+  }
+  $('[data-sync]', page).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act="sync"]')
+    if (!b) return
+    busy(b, async () => {
+      try {
+        let left = Infinity, guard = 0
+        while (left > 0 && guard++ < 40) {
+          const r = await api.server('/api/films-sync', { method: 'POST', body: {} })
+          if (r.remaining >= left && !r.updated) break
+          left = r.remaining
+          b.textContent = left ? `Encore ${left}…` : 'Terminé'
+        }
+        await loadAdminData()
+        toast(left ? `Infos complétées en partie (${plural(left, 'film')} restant).` : 'Infos des films complétées.')
+        drawSync(); draw()
+      } catch (err) { toast(errMsg(err), 'error') }
+    })
+  })
+
+  const draw = () => {
+    if (!data) return
+    const p = period()
+    current = { p, st: computeStats({ ...data, visuals: ADM.visuals, reservations: ADM.reservations, settings: ADM.settings, from: p.from, to: p.to }) }
+    const { st } = current
+    const k = st.kpis
+    const card = (title, body, extra = '') => html`<section class="card pad stat-card ${extra}"><h2>${title}</h2>${body}</section>`
+    const tile = (ic, value, label, trend = '') => html`<div class="card stat">${icon(ic)}<b>${value}</b><span>${label} ${trend}</span></div>`
+    const visualHref = (x) => (x.visualId ? A(`/affiche/${x.visualId}`) : null)
+    setHTML($('[data-stats]', page), html`
+      <p class="eyebrow" style="margin-bottom:10px">${p.label}${p.from ? ` · du ${formatDay(st.from, { day: 'numeric', month: 'short', year: 'numeric' })} au ${formatDay(addDays(st.to, -1), { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</p>
+      <section class="card insights"><h2>${icon('sparkles')} À retenir</h2><ul>${st.insights.map((t) => html`<li>${t}</li>`)}</ul></section>
+      <div class="stats cash-stats" style="margin-top:14px">
+        ${tile('layers', k.copies.toLocaleString('fr-FR'), k.copies > 1 ? 'Affiches vendues' : 'Affiche vendue', trendHtml(k.copies, k.prevCopies, k.hasPrev))}
+        ${tile('wallet', formatPrice(k.revenue), 'Chiffre d’affaires', trendHtml(k.revenue, k.prevRevenue, k.hasPrev))}
+        ${tile('tag', k.copies ? formatPrice(k.avgPrice) : '—', 'Prix moyen')}
+        ${tile('users', `${k.employeeShare} %`, 'Ventes employés')}
+      </div>
+      <div class="stats-grid">
+        ${card('Évolution', html`${columnChart(st.timeline, k.hasPrev)}
+          <p class="legend"><span class="sw col"></span> Affiches vendues (par ${st.unit === 'day' ? 'jour' : st.unit === 'week' ? 'semaine' : 'mois'})${k.hasPrev ? html` <span class="sw prev"></span> Même période l’an dernier` : ''}</p>`, 'wide')}
+        ${card('Films les plus vendus', barRows(st.topFilms, { right: (x) => html`${x.copies} <small>${formatPriceShort(x.revenue)}</small>` }))}
+        ${card('Affiches (visuels) les plus vendues', barRows(st.topVisuals, { sub: (x) => x.ref, href: visualHref, right: (x) => html`${x.copies} <small>${formatPriceShort(x.revenue)}</small>` }))}
+        ${card('Genres', html`${barRows(st.genres, { right: (x) => html`${x.share} % <small>${x.copies}</small>` })}
+          <p class="hint">Genre principal de chaque film (TMDB).</p>`)}
+        ${card('Formats', barRows(st.formats, { right: (x) => html`${x.copies} <small>${formatPriceShort(x.revenue)}</small>` }))}
+        ${card('Jours et heures de vente', html`${heatmapHtml(st.heat, st.hours)}<p class="hint">Plus la case est foncée, plus il y a de ventes (heure de Paris).</p>`, 'wide')}
+        ${card('Quand par rapport à la sortie du film\u00a0?', html`${barRows(st.release.filter((r) => r.copies), { right: (x) => html`${x.share} % <small>${x.copies}</small>` })}
+          <p class="hint">Date de sortie en salles en France (TMDB) comparée au jour de la vente.</p>`)}
+        ${card('Santé du stock', html`<div class="mini-kpis"><div><b>${st.stock.rate} %</b><span>vendu sur le total reçu (${st.stock.sold} / ${st.stock.received})</span></div>
+            <div><b>${st.stock.avgDaysToSell === null ? '—' : plural(st.stock.avgDaysToSell, 'jour')}</b><span>entre l’arrivée et la vente (moyenne)</span></div></div>
+          <h3>Écoulement par genre</h3>${barRows(st.stock.genreSellThrough.slice(0, 8), { value: (x) => x.rate, right: (x) => html`${x.rate} % <small>${x.sold}/${x.received}</small>` })}`)}
+        ${card(`Affiches qui dorment (plus de ${st.stock.dormantDays} jours sans vente)`, html`${barRows(st.stock.dormant.slice(0, 12), { value: (x) => x.days, sub: (x) => `${x.ref} · ${x.free} en stock${x.everSold ? '' : ' · jamais vendue'}`, href: visualHref, right: (x) => `${x.days} j`, tone: 'cool' })}
+          ${st.stock.dormant.length > 12 ? html`<p class="hint">… et ${st.stock.dormant.length - 12} autres.</p>` : ''}<p class="hint">Idées : remise, mise en avant sur la vitrine, page du catalogue papier.</p>`)}
+        ${card(`Épuisées en moins de ${st.stock.quickDays} jours`, html`${barRows(st.stock.quick.slice(0, 10), { value: (x) => st.stock.quickDays + 1 - x.days, sub: (x) => `${x.ref} · ${plural(x.sold, 'vendue')}`, href: visualHref, right: (x) => plural(x.days, 'jour'), tone: 'hot' })}
+          <p class="hint">À recommander si le film est encore demandé.</p>`)}
+        ${card('Réservations', html`<div class="mini-kpis"><div><b>${st.reservations.total}</b><span>réservations sur la période</span></div>
+            <div><b>${st.reservations.pickupRate === null ? '—' : `${st.reservations.pickupRate} %`}</b><span>retirées (sur les réservations terminées)</span></div>
+            <div><b>${st.reservations.avgWait === null ? '—' : plural(st.reservations.avgWait, 'jour')}</b><span>avant le retrait (depuis la mise en vente)</span></div>
+            <div><b>${st.reservations.overdueNow}</b><span>en délai dépassé aujourd’hui</span></div></div>
+          <h3>Les plus réservés avant leur mise en vente</h3>${barRows(st.reservations.preRelease)}`)}
+        ${card('Vitrine en ligne', html`<div class="mini-kpis"><div><b>${st.vitrine.total.toLocaleString('fr-FR')}</b><span>fiches d’affiches ouvertes</span></div></div>
+          <h3>Les plus regardées</h3>${barRows(st.vitrine.top, { value: (x) => x.views, sub: (x) => `${x.ref} · ${plural(x.sold, 'vendue')}`, href: visualHref, right: (x) => `${x.views} vues` })}
+          ${st.vitrine.notBought.length ? html`<h3>Regardées mais pas achetées</h3>${barRows(st.vitrine.notBought, { value: (x) => x.views, sub: (x) => x.ref, href: visualHref, right: (x) => `${x.views} vues`, tone: 'cool' })}` : ''}
+          <p class="hint">Compteur anonyme : aucune donnée sur les visiteurs.</p>`)}
+      </div>`)
+  }
+
+  const load = async () => {
+    try {
+      const [sales, arrivals, views] = await Promise.all([api.sales({}), api.arrivals(), api.views().catch(() => [])])
+      data = { sales, arrivals, views }
+      drawSync(); draw()
+    } catch (e) { setHTML($('[data-stats]', page), html`<div class="alert error">${errMsg(e)}</div>`) }
+  }
+  $('[data-seg="period"]', page).addEventListener('change', () => {
+    $('[data-dates]', page).classList.toggle('hidden', segValue(page, 'period') !== 'custom')
+    saveUrl(); draw()
+  })
+  $$('#sd-from, #sd-to', page).forEach((el) => el.addEventListener('change', () => { saveUrl(); draw() }))
+  $('[data-pdf]', page).onclick = (e) => {
+    if (!current) return
+    busy(e.currentTarget, async () => {
+      try {
+        const pdfMake = await loadPdfMake()
+        const doc = statsPdf(current.st, current.p.label)
+        await new Promise((res) => pdfMake.createPdf(doc).download(`bilan-affiches-${current.st.from}.pdf`, res))
+      } catch (err) { toast(errMsg(err), 'error') }
+    })
+  }
+  ADM.refreshView = load
+  await load()
+}
+
+/** Bilan PDF (A4) : chiffres clés, à retenir, tops, genres, évolution, stock, réservations, vitrine. */
+function statsPdf(st, label) {
+  const k = st.kpis
+  const brand = brandNames(ADM.settings || {})
+  const gold = '#ad8657', ink = '#1a1612', muted = '#6b6158'
+  const fmtDay = (d) => formatDay(d, { day: 'numeric', month: 'long', year: 'numeric' })
+  const table = (head, rows, widths) => ({
+    table: { headerRows: 1, widths, body: [head.map((h) => ({ text: h, bold: true, color: muted, fontSize: 8.5 })), ...rows] },
+    layout: { hLineWidth: (i) => (i === 1 ? 0.8 : 0.3), vLineWidth: () => 0, hLineColor: () => '#d9d1c4', paddingTop: () => 4, paddingBottom: () => 4 },
+    fontSize: 9.5, margin: [0, 4, 0, 12],
+  })
+  const h2 = (t) => ({ text: t, fontSize: 13, bold: true, color: ink, margin: [0, 10, 0, 2] })
+  const maxT = Math.max(1, ...st.timeline.map((t) => t.copies))
+  const bw = Math.min(18, 500 / Math.max(1, st.timeline.length))
+  const bars = { canvas: st.timeline.map((t, i) => ({ type: 'rect', x: i * (500 / st.timeline.length) + 1, y: 80 - (t.copies / maxT) * 78, w: Math.max(1, bw - 2), h: Math.max(0.5, (t.copies / maxT) * 78), color: gold })), margin: [0, 6, 0, 2] }
+  const kpi = (v, l) => ({ stack: [{ text: v, fontSize: 18, bold: true, color: ink }, { text: l, fontSize: 8.5, color: muted }] })
+  return {
+    pageSize: 'A4', pageMargins: [40, 46, 40, 46],
+    info: { title: `Bilan des affiches — ${label}` },
+    defaultStyle: { font: 'Roboto', fontSize: 10, color: ink },
+    footer: (cur, n) => ({ text: `${brand.full} · bilan des affiches · ${cur}/${n}`, alignment: 'center', fontSize: 8, color: muted, margin: [0, 16, 0, 0] }),
+    content: [
+      { text: brand.full.toUpperCase(), fontSize: 9, bold: true, color: gold, characterSpacing: 2 },
+      { text: `Bilan — ${label}`, fontSize: 22, bold: true, margin: [0, 2, 0, 0] },
+      { text: `Du ${fmtDay(st.from)} au ${fmtDay(addDays(st.to, -1))}`, color: muted, margin: [0, 0, 0, 12] },
+      { columns: [kpi(String(k.copies), 'affiches vendues'), kpi(formatPrice(k.revenue), 'chiffre d’affaires'), kpi(k.copies ? formatPrice(k.avgPrice) : '—', 'prix moyen'), kpi(`${k.employeeShare} %`, 'ventes employés')], columnGap: 10 },
+      h2('À retenir'), { ul: st.insights, margin: [0, 2, 0, 6], color: ink },
+      h2(`Évolution (par ${st.unit === 'day' ? 'jour' : st.unit === 'week' ? 'semaine' : 'mois'})`), bars,
+      { text: `${st.timeline[0]?.label || ''}  –  ${st.timeline[st.timeline.length - 1]?.label || ''}`, fontSize: 8, color: muted, margin: [0, 0, 0, 8] },
+      h2('Films les plus vendus'), table(['Film', 'Affiches', 'Montant'], st.topFilms.map((f) => [f.label, String(f.copies), formatPrice(f.revenue)]), ['*', 60, 80]),
+      h2('Genres'), table(['Genre', 'Part', 'Affiches'], st.genres.map((g) => [g.label, `${g.share} %`, String(g.copies)]), ['*', 60, 60]),
+      h2('Moment de la vente'), table(['Par rapport à la sortie du film', 'Part', 'Affiches'], st.release.filter((r) => r.copies).map((r) => [r.label, `${r.share} %`, String(r.copies)]), ['*', 60, 60]),
+      h2('Stock'), { text: `${st.stock.rate} % du stock reçu a été vendu (${st.stock.sold} / ${st.stock.received}). ${st.stock.avgDaysToSell === null ? '' : `Délai moyen entre l’arrivée et la vente : ${plural(st.stock.avgDaysToSell, 'jour')}.`}`, margin: [0, 2, 0, 4] },
+      st.stock.dormant.length ? table([`Dort depuis plus de ${st.stock.dormantDays} jours`, 'Réf.', 'En stock', 'Jours'], st.stock.dormant.slice(0, 15).map((d) => [d.label, d.ref, String(d.free), String(d.days)]), ['*', 60, 50, 40]) : { text: 'Aucune affiche dormante.', color: muted, margin: [0, 0, 0, 8] },
+      st.stock.quick.length ? table([`Épuisées en moins de ${st.stock.quickDays} jours`, 'Réf.', 'Vendues', 'Jours'], st.stock.quick.slice(0, 10).map((d) => [d.label, d.ref, String(d.sold), String(d.days)]), ['*', 60, 50, 40]) : '',
+      h2('Réservations'), { text: `${st.reservations.total} réservation(s) · ${st.reservations.pickupRate === null ? '—' : `${st.reservations.pickupRate} % retirées`} · ${st.reservations.overdueNow} en délai dépassé aujourd’hui.`, margin: [0, 2, 0, 6] },
+      h2('Vitrine en ligne'), { text: `${st.vitrine.total} fiche(s) d’affiches ouvertes.`, margin: [0, 2, 0, 4] },
+      st.vitrine.top.length ? table(['Les plus regardées', 'Réf.', 'Vues', 'Vendues'], st.vitrine.top.map((r) => [r.label, r.ref, String(r.views), String(r.sold)]), ['*', 60, 40, 50]) : '',
+    ],
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
    O. PHOTO PERSONNELLE : prise de vue, recadrage, compression
    ═══════════════════════════════════════════════════════════════════════ */
 const PHOTO = { maxBytes: 25 * 1024 * 1024, full: 1600, thumb: 480 }
@@ -4300,7 +4805,7 @@ ADMIN_PAGES.add = async (page) => {
           const lf = localFilm()
           const t = S.film.tmdb
           const film = lf ? { id: lf.id, title: lf.title }
-            : t ? { tmdb_id: t.id, title: t.title, original_title: t.original_title, release_date: t.release_date, release_year: yearOf(t), overview: t.overview || null, genres: t.genres, runtime: t.runtime, director: t.director, tmdb_poster_path: t.poster_path }
+            : t ? { tmdb_id: t.id, title: t.title, original_title: t.original_title, release_date: t.release_date, release_date_fr: t.release_date_fr || null, release_year: yearOf(t), overview: t.overview || null, genres: t.genres, runtime: t.runtime, director: t.director, tmdb_poster_path: t.poster_path }
               : { title: S.film.manual.title, original_title: S.film.manual.original_title || null, release_year: S.film.manual.release_year ? Number(S.film.manual.release_year) : null, director: S.film.manual.director || null, overview: S.film.manual.overview || null }
           const r = await api.rpc('create_poster', { p: { film, visual, stock: stock.map((l) => ({ format_id: l.formatId, location_id: l.locationId, quantity: l.qty })), prices } })
           if (r.status === 'duplicate') {
