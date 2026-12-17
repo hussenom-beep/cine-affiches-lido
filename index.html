@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0c0a08">
 <meta name="description" content="Les affiches de films disponibles au cinéma Le Lido.">
 <meta name="robots" content="index, follow" id="meta-robots">
@@ -60,7 +60,8 @@
 
 /* ═════════════════════ 2. Base ═════════════════════ */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y; }   /* pas de zoom à deux doigts ni double appui */
+a, button, input, select, textarea, label, summary, [role=button] { touch-action: manipulation; }   /* appuis rapides sans zoom (ex. + + + sur une quantité) */
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 img { max-width: 100%; display: block; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -686,6 +687,15 @@ body.pub .dialog { background: var(--bg); box-shadow: 0 0 0 1px var(--line), var
 .qr-box .qr { width: 168px; height: 168px; padding: 8px; background: #fff; border-radius: 14px; border: 1px solid var(--line); flex-shrink: 0; }
 .qr-box .qr svg, .qr-box .qr img { width: 100%; height: 100%; }
 </style>
+<script>
+// Application « figée » : aucun zoom (deux doigts, double appui) — iPhone ignore user-scalable=no, d'où ces gardes.
+(() => {
+  const stop = (e) => e.preventDefault()
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, stop, { passive: false })
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault() }, { passive: false })
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault() }, { passive: false })   // pincement sur pavé tactile
+})()
+</script>
 </head>
 <body>
 <div id="app"><div class="boot"><span class="spinner"></span> Chargement…</div></div>
@@ -4712,7 +4722,7 @@ ADMIN_PAGES.add = async (page) => {
   function stepForm() {
     const fmts = activeFormats()
     const defLoc = lastLocation() || ADM.locations.find((l) => l.is_active)?.id || ''
-    let lines = fmts.map((f, i) => ({ formatId: f.id, locationId: defLoc, qty: i === 0 ? 1 : 0 }))
+    let lines = fmts.map((f) => ({ formatId: f.id, locationId: defLoc, qty: 0 }))
     const preview = S.image.kind === 'photo' ? S.image.photo.previewUrl : img.tmdb(S.image.poster.file_path, 'w500')
     const big = S.image.kind === 'photo' ? S.image.photo.previewUrl : img.tmdb(S.image.poster.file_path, 'original')
     const label = S.image.kind === 'photo' ? defaultVisualLabel('photo') : defaultVisualLabel('tmdb', S.image.poster.iso_639_1)
@@ -4769,7 +4779,7 @@ ADMIN_PAGES.add = async (page) => {
       }
     })
     linesBox.addEventListener('click', (e) => { if (e.target.closest('[data-l-del]')) { lines.splice(lineIndex(e.target), 1); drawLines() } })
-    $('[data-add-line]', page).onclick = () => { lines.push({ formatId: fmts[0]?.id, locationId: '', qty: 1 }); drawLines() }
+    $('[data-add-line]', page).onclick = () => { lines.push({ formatId: fmts[0]?.id, locationId: '', qty: 0 }); drawLines() }
     $('[data-zoom-sel]', page).onclick = () => lightbox(big, 'Visuel choisi')
     $('[data-change-img]', page).onclick = () => go(S.image.kind === 'photo' ? 'photo' : 'gallery')
 
@@ -4778,6 +4788,7 @@ ADMIN_PAGES.add = async (page) => {
       const f = e.target
       const err = (m) => { setHTML($('[data-err]', page), html`<div class="alert error" role="alert">${m}</div>`); window.scrollTo({ top: 0, behavior: 'smooth' }) }
       const stock = lines.filter((l) => l.qty > 0)
+      if (!stock.length) return err('Indiquez au moins 1 exemplaire avant d’enregistrer (toutes les quantités sont à 0).')
       if (stock.some((l) => !l.locationId)) return err('Choisissez l’emplacement de chaque ligne de stock.')
       const keys = stock.map((l) => `${l.formatId}:${l.locationId}`)
       if (new Set(keys).size !== keys.length) return err('Deux lignes ont le même format et le même emplacement : regroupez-les.')
