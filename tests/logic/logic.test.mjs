@@ -305,3 +305,59 @@ test('statistiques : tops, genres, évolution, heures, sortie du film, stock, r�
   assert.deepEqual(L.statsBuckets('2026-09-01', '2026-12-01').unit, 'week')
   assert.equal(L.statsBuckets('2026-09-01', '2026-12-01').keys[0], '2026-08-31')   // lundi
 })
+
+test('genres, décennies, filtres combinés, rangées de la vitrine, catalogue par genre', () => {
+  const today = '2026-12-18'
+  const g = (id, title, genres, o = {}) => pub({ visual_id: id, film_id: id, title, genres, ...o })
+  const cat = [
+    g('dune', 'Dune 3', ['Science-Fiction', 'Aventure'], { release_date: '2026-12-16', release_date_fr: '2026-12-16', release_year: 2026, upcoming: true, added_at: '2026-12-10' }),
+    g('alien', 'Alien', ['Horreur', 'Science-Fiction'], { release_date: '1979-05-25', release_date_fr: '1979-09-12', release_year: 1979, added_at: '2026-02-01' }),
+    g('shining', 'Shining', ['Horreur'], { release_year: 1980, added_at: '2026-03-01', formats: [{ format_id: 2, code: 'large', label: 'Grand format' }] }),
+    g('cars', 'Cars', ['Animation', 'Familial'], { release_date: '2006-06-14', release_year: 2006, added_at: '2026-04-01' }),
+    g('maison', 'Film maison', [], { added_at: '2026-05-01' }),
+    g('wish', 'Wish', ['Animation'], { release_date: '2026-03-01', release_date_fr: '2026-02-20', release_year: 2026, added_at: '2026-06-01' }),
+  ]
+  // Genres : « Autres » si aucun, principal = le premier ; décennies
+  assert.deepEqual(L.genresOf({ genres: [] }), ['Autres'])
+  assert.equal(L.primaryGenre({ genres: ['Horreur', 'Science-Fiction'] }), 'Horreur')
+  assert.equal(L.decadeOf({ release_year: 1979 }), 1970)
+  assert.equal(L.decadeLabel(1980), 'Années 80'); assert.equal(L.decadeLabel(2010), 'Années 2010')
+  assert.ok(L.isRecentRelease({ release_date_fr: '2026-02-20' }, today) && !L.isRecentRelease({ release_date: '2006-06-14' }, today))
+  // Tri par défaut : films les plus récents (date de sortie en France)
+  assert.equal(L.DEFAULT_SORT, 'release-desc')
+  assert.deepEqual(ids(L.filterCatalog(cat, { today })), ['dune', 'wish', 'cars', 'shining', 'alien', 'maison'])
+  // Filtres : OU dans une rubrique, ET entre rubriques ; un film à plusieurs genres apparaît dans chacun
+  assert.deepEqual(ids(L.filterCatalog(cat, { genres: ['Science-Fiction'], today })), ['dune', 'alien'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { genres: ['Horreur', 'Animation'], today })), ['wish', 'cars', 'shining', 'alien'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { genres: ['Horreur'], periods: ['1980'], today })), ['shining'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { genres: ['Horreur'], formats: ['large'], today })), ['shining'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { periods: ['recent'], today })), ['dune', 'wish'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { upcoming: true, today })), ['dune'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { genres: ['Autres'], today })), ['maison'])
+  assert.deepEqual(ids(L.filterCatalog(cat, { format: 'upcoming', today })), ['dune'])   // anciens liens ?format=upcoming
+  // Choix du panneau Filtres : seulement ce qui existe, avec le nombre d'affiches
+  const fc = L.catalogFacets(cat, today)
+  assert.deepEqual(fc.genres.map((x) => `${x.label}:${x.count}`), ['Animation:2', 'Aventure:1', 'Familial:1', 'Horreur:2', 'Science-Fiction:2', 'Autres:1'])
+  assert.deepEqual(fc.periods.map((x) => `${x.value}:${x.count}`), ['recent:2', '2020:2', '2000:1', '1980:1', '1970:1'])
+  assert.equal(fc.upcoming, 1)
+  // Rangées : bientôt, récentes, arrivées, genres (≥ minGenre), classiques
+  const rows = L.vitrineRows(cat, { today, recentCount: 3, minGenre: 2 })
+  assert.deepEqual(rows.map((r) => r.key), ['upcoming', 'recent', 'new', 'genre:Animation', 'genre:Horreur', 'genre:Science-Fiction', 'classics'])
+  assert.deepEqual(ids(rows[2].items), ['dune', 'wish', 'maison'])
+  assert.deepEqual(rows[4].more, { genre: 'Horreur' })
+  assert.deepEqual(rows[6].more, { periode: '1980,1970' })
+  assert.deepEqual(L.vitrineRows(cat, { today, showRecent: false, minGenre: 4 }).map((r) => r.key), ['upcoming', 'recent'])
+  assert.equal(L.vitrineRows(cat, { today, max: 1, minGenre: 2 })[3].items.length, 1)
+  // Catalogue papier : par genre principal (A → Z, « Autres » à la fin), puis du plus récent au plus ancien ; impression d'une partie
+  const F = (id, title, genres, o = {}) => ({ id, film: { id, title, genres, ...o }, reference_code: `AF-${id}`, status: 'published', prices: [], stocks: [{ id: `s${id}`, format_id: 1, location_id: 'l', quantity: 1 }], binder_added_at: null })
+  const adm = [F('1', 'Shining', ['Horreur'], { release_year: 1980 }), F('2', 'Zombi', [], { release_year: 1978 }), F('3', 'Alien', ['Horreur', 'Science-Fiction'], { release_date_fr: '1979-09-12' }),
+    F('4', 'Cars', ['Animation'], { release_date: '2006-06-14' }), F('5', 'Smile 3', ['Horreur'], { release_date_fr: '2026-10-01' })]
+  assert.deepEqual(L.catalogueVisuals(adm).map((v) => v.film.title), ['Cars', 'Smile 3', 'Shining', 'Alien', 'Zombi'])
+  assert.deepEqual(L.catalogueSections(L.catalogueVisuals(adm)), [{ genre: 'Animation', count: 1 }, { genre: 'Horreur', count: 3 }, { genre: 'Autres', count: 1 }])
+  assert.deepEqual(L.catalogueVisuals(adm, [], { genres: ['Horreur'] }).map((v) => v.id), ['5', '1', '3'])
+  assert.deepEqual(L.binderTodo(adm).toAdd.map((v) => v.id), ['4', '5', '1', '3', '2'])
+  // Stock (administration) : filtres genre et décennie
+  assert.deepEqual(L.filterAdminVisuals(adm, { genre: 'Science-Fiction' }).map((v) => v.id), ['3'])
+  assert.deepEqual(L.filterAdminVisuals(adm, { decade: '1970' }).map((v) => v.id).sort(), ['2', '3'])
+  assert.deepEqual(L.filterAdminVisuals(adm, { genre: 'Autres' }).map((v) => v.id), ['2'])
+})

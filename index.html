@@ -366,6 +366,32 @@ body.pub .muted { color: var(--ink-3); }
 .carousel > * { flex: 0 0 44%; scroll-snap-align: start; position: relative; }
 @media (min-width: 640px) { .carousel { margin: 0 -24px; padding: 4px 24px 12px; scroll-padding: 0 24px; } .carousel > * { flex-basis: 190px; } }
 @media (min-width: 1024px) { .carousel { margin: 0 -32px; padding: 4px 32px 12px; } }
+/* Vitrine façon « plateforme » : rangées thématiques qui défilent de côté */
+.vrow { margin-bottom: 38px; }
+.vrow .carousel > * { flex-basis: 38%; }
+@media (min-width: 640px) { .vrow .carousel > * { flex-basis: 180px; } }
+.more-link { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 13.5px; font-weight: 800; color: var(--gold-300); white-space: nowrap; }
+.more-link svg { width: 16px; height: 16px; }
+.more-link:hover { color: var(--accent); }
+.car-wrap { position: relative; }
+.car-arrow { display: none; }
+@media (hover: hover) and (min-width: 640px) {
+  .car-arrow { display: grid; place-items: center; position: absolute; top: 34%; z-index: 3; width: 42px; height: 42px; border-radius: 99px; border: 1px solid var(--line-2); background: rgb(12 10 8 / .85); color: var(--gold-300); cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .car-arrow.prev { left: -8px; } .car-arrow.next { right: -8px; }
+  .car-wrap:hover .car-arrow { opacity: 1; }
+  .car-arrow svg { width: 20px; height: 20px; }
+}
+.filter-btn { cursor: pointer; }
+.filter-btn .fcount { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 11px; display: inline-grid; place-items: center; }
+body.pub .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chip.on svg { width: 14px; height: 14px; }
+.filter-panel .fgroup { border: 0; padding: 0; margin: 0; }
+.filter-panel legend { font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--gold-500); margin-bottom: 8px; padding: 0; }
+.fchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.fchips .chip { cursor: pointer; }
+.fchips .chip small { font-weight: 600; opacity: .7; }
+body.pub .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+body.pub .dialog-foot { background: var(--bg); display: flex; gap: 10px; }
 .pub-foot { border-top: 1px solid var(--line); background: #080706; color: var(--ink-3); font-size: 13.5px; text-align: center; }
 .pub-foot .container { padding-top: 34px; padding-bottom: calc(34px + var(--safe-b)); display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .pub-foot .wordmark b { color: var(--ink-2); }
@@ -738,12 +764,13 @@ export const ADMIN_STATUS_LABELS = { invited: 'Invitation en attente', active: '
 export const MIN_PASSWORD = 8
 
 export const SORTS = {
+  'release-desc': 'Films les plus récents',
+  'added-desc': 'Dernières affiches ajoutées',
   'title-asc': 'Titre A → Z',
   'title-desc': 'Titre Z → A',
-  'release-desc': 'Films les plus récents',
   'release-asc': 'Films les plus anciens',
-  'added-desc': 'Dernières affiches ajoutées',
 }
+export const DEFAULT_SORT = 'release-desc'
 
 export function normalize(text) {
   return String(text ?? '')
@@ -787,6 +814,7 @@ export function yearOf(f) {
   if (!f) return null
   if (f.release_year) return Number(f.release_year)
   if (f.release_date) return Number(String(f.release_date).slice(0, 4)) || null
+  if (f.release_date_fr) return Number(String(f.release_date_fr).slice(0, 4)) || null
   return null
 }
 export function formatRuntime(m) {
@@ -824,6 +852,7 @@ export function isEmail(v) {
 /* ── Vitrine ─────────────────────────────────────────────────────────── */
 const COLLATOR = new Intl.Collator('fr', { sensitivity: 'base', numeric: true, ignorePunctuation: true })
 function releaseKey(v) {
+  if (v.release_date_fr) return String(v.release_date_fr)
   if (v.release_date) return String(v.release_date)
   if (v.release_year) return `${v.release_year}-01-01`
   return ''
@@ -842,11 +871,83 @@ export function sortVisuals(items, sort) {
     default: return list.sort(byTitle)
   }
 }
-export function filterCatalog(items, { query = '', format = 'all', sort = 'title-asc' } = {}) {
-  return sortVisuals(
-    items.filter((v) => (format === 'all' || (format === 'upcoming' ? v.upcoming === true : v.formats.some((f) => f.code === format))) && matchesQuery(publicSearchText(v), query)),
-    sort,
-  )
+/* ── Genres et périodes (vitrine, stock, catalogue papier) ───────────── */
+/** Genres TMDB (en français), proposés aussi pour les films ajoutés à la main. */
+export const GENRES = ['Action', 'Animation', 'Aventure', 'Comédie', 'Crime', 'Documentaire', 'Drame', 'Familial', 'Fantastique', 'Guerre',
+  'Histoire', 'Horreur', 'Musique', 'Mystère', 'Romance', 'Science-Fiction', 'Téléfilm', 'Thriller', 'Western']
+export const OTHER_GENRE = 'Autres'
+/** Genres d'un film (vitrine : l'affiche elle-même ; administration : v.film). Sans genre → « Autres ». */
+export const genresOf = (f) => (f?.genres?.length ? f.genres : [OTHER_GENRE])
+/** Genre principal (le 1er) : celui du rangement dans le catalogue papier. */
+export const primaryGenre = (f) => genresOf(f)[0]
+export const decadeOf = (f) => { const y = yearOf(f); return y ? Math.floor(y / 10) * 10 : null }
+export const decadeLabel = (d) => (d >= 2000 ? `Années ${d}` : `Années ${String(d).slice(2)}`)
+/** Date de sortie (en France si connue). */
+export const releaseDay = (f) => (f?.release_date_fr || f?.release_date || null)
+/** Sortie « récente » : dans l'année écoulée (ou à venir). */
+export function isRecentRelease(f, today = todayParis()) {
+  const d = releaseDay(f)
+  if (d) return d >= addDays(today, -365)
+  const y = yearOf(f)
+  return !!y && y >= Number(today.slice(0, 4))
+}
+const PERIOD_RECENT = 'recent'
+/** Ordre des genres : alphabétique, « Autres » en dernier. */
+export const compareGenres = (a, b) => (a === OTHER_GENRE) - (b === OTHER_GENRE) || COLLATOR.compare(a, b)
+
+/**
+ * Filtres de la vitrine (combinables) : dans une même famille, « l'un OU l'autre » ; entre familles, « ET ».
+ * genres : noms ; periods : décennies (1980…) ou 'recent' ; formats : codes ; upcoming : bientôt disponibles.
+ */
+export function filterCatalog(items, { query = '', format = 'all', sort = 'release-desc', genres = [], periods = [], formats = [], upcoming = false, today = todayParis() } = {}) {
+  if (format === 'upcoming') upcoming = true
+  else if (format !== 'all') formats = [...formats, format]
+  const gs = new Set(genres), fs = new Set(formats)
+  const ps = new Set(periods.map((p) => (p === PERIOD_RECENT ? p : Number(p))))
+  return sortVisuals(items.filter((v) =>
+    (!upcoming || v.upcoming === true) &&
+    (!fs.size || v.formats.some((f) => fs.has(f.code))) &&
+    (!gs.size || genresOf(v).some((g) => gs.has(g))) &&
+    (!ps.size || ps.has(decadeOf(v)) || (ps.has(PERIOD_RECENT) && isRecentRelease(v, today))) &&
+    matchesQuery(publicSearchText(v), query)), sort)
+}
+/** Choix proposés dans le panneau Filtres, avec le nombre d'affiches (seulement ce qui existe). */
+export function catalogFacets(items, today = todayParis()) {
+  const genres = new Map(), decades = new Map()
+  let recent = 0, upcoming = 0
+  for (const v of items) {
+    for (const g of new Set(genresOf(v))) genres.set(g, (genres.get(g) || 0) + 1)
+    const d = decadeOf(v)
+    if (d) decades.set(d, (decades.get(d) || 0) + 1)
+    if (isRecentRelease(v, today)) recent++
+    if (v.upcoming) upcoming++
+  }
+  return {
+    genres: [...genres].map(([label, count]) => ({ label, count })).sort((a, b) => compareGenres(a.label, b.label)),
+    periods: [...(recent ? [{ value: PERIOD_RECENT, label: 'Sorties récentes (moins d’un an)', count: recent }] : []),
+      ...[...decades].sort((a, b) => b[0] - a[0]).map(([d, count]) => ({ value: String(d), label: decadeLabel(d), count }))],
+    formats: catalogFormats(items).map((f) => ({ ...f, count: items.filter((v) => v.formats.some((x) => x.code === f.code)).length })),
+    upcoming,
+  }
+}
+/**
+ * Rangées de la vitrine (accueil façon « plateforme de films ») :
+ * bientôt disponibles, sorties récentes, dernières arrivées, un genre par rangée (au moins minGenre affiches), classiques.
+ */
+export function vitrineRows(items, { today = todayParis(), recentCount = 12, showRecent = true, minGenre = 3, max = 15 } = {}) {
+  const byRelease = sortVisuals(items, 'release-desc')
+  const rows = []
+  const add = (key, eyebrow, title, list, more) => { if (list.length) rows.push({ key, eyebrow, title, items: list.slice(0, max), total: list.length, more }) }
+  add('upcoming', 'En salle en ce moment', 'Bientôt disponibles', byRelease.filter((v) => v.upcoming), { bientot: '1' })
+  add('recent', 'Nouveaux films', 'Sorties récentes', byRelease.filter((v) => isRecentRelease(v, today)), { periode: PERIOD_RECENT })
+  if (showRecent && recentCount > 0) add('new', 'Nouveautés', 'Dernières arrivées', recentlyAdded(items, recentCount), { tri: 'added-desc' })
+  const counts = new Map()
+  for (const v of items) for (const g of new Set(genresOf(v))) if (g !== OTHER_GENRE) counts.set(g, (counts.get(g) || 0) + 1)
+  for (const [g] of [...counts].filter(([, n]) => n >= minGenre).sort((a, b) => b[1] - a[1] || COLLATOR.compare(a[0], b[0])))
+    add(`genre:${g}`, 'Genre', g, byRelease.filter((v) => genresOf(v).includes(g)), { genre: g })
+  const old = byRelease.filter((v) => (yearOf(v) || 9999) < 2000)
+  if (old.length >= minGenre) add('classics', 'Avant 2000', 'Les classiques', old, { periode: [...new Set(old.map(decadeOf))].join(',') })
+  return rows
 }
 export function recentlyAdded(items, n) {
   return sortVisuals(items, 'added-desc').slice(0, n)
@@ -908,7 +1009,7 @@ export function adminSearchText(v, formats = [], locations = []) {
   ].filter(Boolean).join(' ')
 }
 export function filterAdminVisuals(visuals, f, formats = [], locations = []) {
-  const { query = '', formatId = 'all', locationId = 'all', status = 'active' } = f
+  const { query = '', formatId = 'all', locationId = 'all', status = 'active', genre = 'all', decade = 'all' } = f
   return visuals
     .filter((v) => {
       const st = availability(v)
@@ -916,6 +1017,8 @@ export function filterAdminVisuals(visuals, f, formats = [], locations = []) {
       if (status !== 'all' && status !== 'active' && st !== status) return false
       if (formatId !== 'all' && !v.stocks.some((s) => s.format_id === formatId && s.quantity > 0)) return false
       if (locationId !== 'all' && !v.stocks.some((s) => s.location_id === locationId && s.quantity > 0)) return false
+      if (genre !== 'all' && !genresOf(v.film).includes(genre)) return false
+      if (decade !== 'all' && String(decadeOf(v.film)) !== String(decade)) return false
       return matchesQuery(adminSearchText(v, formats, locations), query)
     })
     .sort((a, b) => COLLATOR.compare(a.film.title, b.film.title) || (yearOf(a.film) || 0) - (yearOf(b.film) || 0) || a.reference_code.localeCompare(b.reference_code))
@@ -988,8 +1091,20 @@ export function buildInventoryRows(visuals, formats, locations, opts) {
 const freeQty = (s, reservations) => s.quantity - reservedQty(reservations, s.id)
 /** Affiches qui ont leur page dans le catalogue papier : publiées, avec au moins un exemplaire LIBRE (non réservé). */
 export function inCatalogue(v, reservations = []) { return v.status === 'published' && v.stocks.some((s) => freeQty(s, reservations) > 0) }
-export function catalogueVisuals(visuals, reservations = []) {
-  return visuals.filter((v) => inCatalogue(v, reservations)).sort((a, b) => COLLATOR.compare(a.film.title, b.film.title) || (yearOf(a.film) || 0) - (yearOf(b.film) || 0) || a.reference_code.localeCompare(b.reference_code))
+/** Ordre du classeur : par genre principal (A → Z, « Autres » à la fin), puis du film le plus récent au plus ancien. */
+export function compareCatalogue(a, b) {
+  return compareGenres(primaryGenre(a.film), primaryGenre(b.film)) || String(releaseDay(b.film) || yearOf(b.film) || '').localeCompare(String(releaseDay(a.film) || yearOf(a.film) || ''))
+    || COLLATOR.compare(a.film.title, b.film.title) || a.reference_code.localeCompare(b.reference_code)
+}
+export function catalogueVisuals(visuals, reservations = [], { genres = null } = {}) {
+  const gs = genres ? new Set(genres) : null
+  return visuals.filter((v) => inCatalogue(v, reservations) && (!gs || gs.has(primaryGenre(v.film)))).sort(compareCatalogue)
+}
+/** Sections du catalogue : [{ genre, count }] dans l'ordre du classeur. */
+export function catalogueSections(list) {
+  const m = new Map()
+  for (const v of list) { const g = primaryGenre(v.film); m.set(g, (m.get(g) || 0) + 1) }
+  return [...m].map(([genre, count]) => ({ genre, count })).sort((a, b) => compareGenres(a.genre, b.genre))
 }
 /** Formats à imprimer sur la page d'une affiche (ceux qui ont un exemplaire libre), avec leur prix. */
 export function catalogueFormats(v, formats, reservations = []) {
@@ -1005,7 +1120,7 @@ export function binderTodo(visuals, reservations = []) {
     else if (!inside && inCatalogue(v, reservations)) toAdd.push(v)
   }
   const byTitle = (a, b) => COLLATOR.compare(a.film.title, b.film.title) || a.reference_code.localeCompare(b.reference_code)
-  return { toAdd: toAdd.sort(byTitle), toRemove: toRemove.sort(byTitle) }
+  return { toAdd: toAdd.sort(compareCatalogue), toRemove: toRemove.sort(byTitle) }
 }
 
 /* ── Caisse (administrateurs et principal) ───────────────────────────────────── */
@@ -1434,6 +1549,8 @@ const ICONS = {
   rotL: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   rotR: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
   chevR: '<path d="m9 18 6-6-6-6"/>',
+  chevL: '<path d="m15 18-6-6 6-6"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   chevD: '<path d="m6 9 6 6 6-6"/>',
   arrowL: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -1921,6 +2038,14 @@ async function renderPublic(route) {
     fillPublicHeader()
     renderPublicResults()
     startPublicRefresh()
+  } else if (PUB.catalog && PUB.renderedSearch !== location.search) {
+    // Retour arrière après « Tout voir » ou un filtre : la page suit l'adresse
+    const p = qs()
+    $('#pub-q').value = p.get('q') || ''
+    $('#pub-clear').classList.toggle('hidden', !p.get('q'))
+    $('#pub-sort').value = SORTS[p.get('tri')] ? p.get('tri') : DEFAULT_SORT
+    PUB.limit = PAGE_SIZE
+    renderPublicResults()
   }
   syncPublicDetail(route.params.visualId)
 }
@@ -1938,13 +2063,14 @@ function mountPublicShell() {
       </div>
   </div></header>
   <div class="pub-bar"><div class="container">
-    <div class="chips no-scrollbar grow" id="pub-formats" role="radiogroup" aria-label="Filtrer par format"></div>
+    <button type="button" class="sort-select filter-btn" id="pub-filter" aria-haspopup="dialog">${icon('filter')}<span>Filtres</span><b class="fcount hidden" id="pub-fcount"></b></button>
+    <div class="chips no-scrollbar grow" id="pub-active" aria-label="Filtres actifs"></div>
     <label class="sort-select">${icon('sort')}<span id="pub-sort-label">Trier</span>
-      <select id="pub-sort" aria-label="Trier les affiches">${Object.entries(SORTS).map(([k, l]) => html`<option value="${k}" ${attr((p.get('tri') || 'title-asc') === k, 'selected')}>${l}</option>`)}</select>
+      <select id="pub-sort" aria-label="Trier les affiches">${Object.entries(SORTS).map(([k, l]) => html`<option value="${k}" ${attr((p.get('tri') || DEFAULT_SORT) === k, 'selected')}>${l}</option>`)}</select>
     </label>
   </div></div>
   <main class="container" style="padding-top:28px;padding-bottom:70px">
-    <section id="pub-recent" class="hidden" aria-labelledby="recent-h" style="margin-bottom:44px"></section>
+    <div id="pub-rows" class="hidden"></div>
     <section aria-labelledby="all-h">
       <div class="section-title"><div><p class="pub-eyebrow" id="all-eyebrow">Catalogue</p><h2 id="all-h">Toutes les affiches</h2></div><span class="muted small" id="pub-count" aria-live="polite"></span></div>
       <div id="pub-results">${skeletonGrid()}</div>
@@ -1968,20 +2094,35 @@ function mountPublicShell() {
     t = setTimeout(() => { const q = qs(); input.value ? q.set('q', input.value) : q.delete('q'); setQuery(q) }, 300)
   })
   $('#pub-clear').addEventListener('click', () => { input.value = ''; input.dispatchEvent(new Event('input')); input.focus() })
-  $('#pub-sort').addEventListener('change', (e) => { const q = qs(); e.target.value === 'title-asc' ? q.delete('tri') : q.set('tri', e.target.value); setQuery(q); PUB.limit = PAGE_SIZE; renderPublicResults() })
-  $('#pub-formats').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-format]')
+  $('#pub-sort').addEventListener('change', (e) => { const q = qs(); e.target.value === DEFAULT_SORT ? q.delete('tri') : q.set('tri', e.target.value); setQuery(q); PUB.limit = PAGE_SIZE; renderPublicResults() })
+  $('#pub-filter').addEventListener('click', () => openFilterPanel())
+  $('#pub-active').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unset]')
     if (!b) return
-    const q = qs(); b.dataset.format === 'all' ? q.delete('format') : q.set('format', b.dataset.format); setQuery(q)
+    const [k, v] = b.dataset.unset.split('|')
+    const f = readFilters(); f[k] = Array.isArray(f[k]) ? f[k].filter((x) => x !== v) : false
+    applyFilters(f)
+  })
+  $('#pub-rows').addEventListener('click', (e) => {
+    const nav = e.target.closest('[data-car]')
+    if (nav) { const c = $('.carousel', nav.closest('.vrow')); c.scrollBy({ left: (nav.dataset.car === 'next' ? 1 : -1) * c.clientWidth * 0.85, behavior: 'smooth' }); return }
+    const more = e.target.closest('[data-more]')
+    if (!more) return
+    const m = JSON.parse(more.dataset.more)
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(m)) q.set(k, v)
+    setQuery(q, { replace: false })
+    if (m.tri) $('#pub-sort').value = m.tri
     PUB.limit = PAGE_SIZE
     renderPublicResults()
+    $('#all-h').scrollIntoView({ behavior: 'smooth', block: 'start' })
   })
   $('#app').addEventListener('click', (e) => {
     if (e.target.closest('[data-act="retry"]')) { PUB.mounted = false; render() }
     if (e.target.closest('[data-act="credits"]')) openModal({ title: 'Crédits', size: 'sm', body: html`<div class="stack">
       <p>Informations et visuels de films fournis par <b>TMDB</b> (The Movie Database).</p>
       <p class="muted small">Ce site utilise l’API TMDB mais n’est ni approuvé ni certifié par TMDB.</p></div>` })
-    if (e.target.closest('[data-act="reset"]')) { input.value = ''; setQuery(new URLSearchParams()); $('#pub-sort').value = 'title-asc'; renderPublicResults() }
+    if (e.target.closest('[data-act="reset"]')) { input.value = ''; setQuery(new URLSearchParams()); $('#pub-sort').value = DEFAULT_SORT; renderPublicResults() }
   })
   new IntersectionObserver((entries) => {
     if (entries[0].isIntersecting && PUB.catalog && PUB.limit < PUB.lastCount) { PUB.limit += PAGE_SIZE; renderPublicResults(true) }
@@ -2033,40 +2174,108 @@ function posterCard(v, i = 99, { ribbon } = {}) {
     </div></a>`
 }
 
+/* ── Filtres de la vitrine (dans l'adresse : ?genre=…&periode=…&format=…&bientot=1) ── */
+const csv = (p, k) => (p.get(k) || '').split(',').map((x) => x.trim()).filter(Boolean)
+function readFilters(p = qs()) {
+  const formats = csv(p, 'format').filter((x) => x !== 'upcoming' && x !== 'all')
+  return { genres: csv(p, 'genre'), periods: csv(p, 'periode'), formats, upcoming: p.get('bientot') === '1' || p.get('format') === 'upcoming' }
+}
+const filterCount = (f) => f.genres.length + f.periods.length + f.formats.length + (f.upcoming ? 1 : 0)
+function applyFilters(f) {
+  const q = qs()
+  for (const k of ['genre', 'periode', 'format', 'bientot']) q.delete(k)
+  if (f.genres.length) q.set('genre', f.genres.join(','))
+  if (f.periods.length) q.set('periode', f.periods.join(','))
+  if (f.formats.length) q.set('format', f.formats.join(','))
+  if (f.upcoming) q.set('bientot', '1')
+  setQuery(q)
+  PUB.limit = PAGE_SIZE
+  renderPublicResults()
+}
+function periodLabel(v) { return v === 'recent' ? 'Sorties récentes' : decadeLabel(Number(v)) }
+
+function openFilterPanel() {
+  if (!PUB.catalog) return
+  const facets = catalogFacets(PUB.catalog)
+  const draft = readFilters()
+  const query = $('#pub-q')?.value || ''
+  const group = (title, key, opts) => opts.length ? html`<fieldset class="fgroup"><legend>${title}</legend><div class="fchips">${opts.map((o) =>
+    html`<button type="button" class="chip" data-k="${key}" data-v="${o.value}" aria-pressed="${String(key === 'upcoming' ? draft.upcoming : draft[key].includes(o.value))}">${o.label} <small>${o.count}</small></button>`)}</div></fieldset>` : ''
+  const m = openModal({ title: 'Filtres', size: 'sm',
+    body: html`<div class="stack filter-panel">
+      ${group('Genre', 'genres', facets.genres.map((g) => ({ value: g.label, label: g.label, count: g.count })))}
+      ${group('Période', 'periods', facets.periods)}
+      ${group('Format', 'formats', facets.formats.map((f) => ({ value: f.code, label: shortFormat(f.label), count: f.count })))}
+      ${facets.upcoming ? group('Disponibilité', 'upcoming', [{ value: '1', label: 'Bientôt disponibles', count: facets.upcoming }]) : ''}
+      <p class="xs muted">Dans une même rubrique, une affiche doit correspondre à l’un des choix ; entre rubriques, à tous.</p></div>`,
+    footer: html`<button class="btn btn-ghost" data-clear>Tout effacer</button><button class="btn btn-primary grow" data-apply></button>` })
+  const update = () => {
+    const n = filterCatalog(PUB.catalog, { query, ...draft }).length
+    $('[data-apply]', m.el).textContent = n ? `Voir ${plural(n, 'affiche')}` : 'Aucune affiche'
+    $('[data-apply]', m.el).disabled = !n
+  }
+  m.el.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-k]')
+    if (!c) return
+    const k = c.dataset.k, v = c.dataset.v
+    if (k === 'upcoming') draft.upcoming = !draft.upcoming
+    else draft[k] = draft[k].includes(v) ? draft[k].filter((x) => x !== v) : [...draft[k], v]
+    c.setAttribute('aria-pressed', String(k === 'upcoming' ? draft.upcoming : draft[k].includes(v)))
+    update()
+  })
+  $('[data-clear]', m.el).onclick = () => { draft.genres = []; draft.periods = []; draft.formats = []; draft.upcoming = false; $$('[data-k]', m.el).forEach((c) => c.setAttribute('aria-pressed', 'false')); update() }
+  $('[data-apply]', m.el).onclick = () => { m.close(); applyFilters(draft); $('#all-h')?.scrollIntoView({ block: 'start' }) }
+  update()
+}
+
+function rowsHtml(rows) {
+  return rows.map((r) => html`<section class="vrow" data-row="${r.key}" aria-label="${r.title}">
+    <div class="section-title"><div><p class="pub-eyebrow">${r.eyebrow}</p><h2>${r.title}</h2></div>
+      ${r.total > 1 ? html`<button type="button" class="more-link" data-more="${JSON.stringify(r.more)}">Tout voir${r.total > r.items.length ? ` (${r.total})` : ''} ${icon('chevR')}</button>` : ''}</div>
+    <div class="car-wrap"><button type="button" class="car-arrow prev" data-car="prev" aria-label="Défiler vers la gauche">${icon('chevL')}</button>
+      <div class="carousel no-scrollbar">${r.items.map((v, i) => html`<div>${posterCard(v, i, { ribbon: r.key === 'new' ? 'Nouveau' : undefined })}</div>`)}</div>
+      <button type="button" class="car-arrow next" data-car="next" aria-label="Défiler vers la droite">${icon('chevR')}</button></div>
+  </section>`)
+}
+
 function renderPublicResults(appendOnly = false) {
   if (!PUB.catalog) return
+  PUB.renderedSearch = location.search
   const p = qs()
   const query = $('#pub-q')?.value || ''
-  const format = p.get('format') || 'all'
-  const sort = SORTS[p.get('tri')] ? p.get('tri') : 'title-asc'
-  const formats = catalogFormats(PUB.catalog)
-  const chips = [{ code: 'all', label: 'Toutes' }, ...formats]
-  if (PUB.catalog.some((v) => v.upcoming)) chips.push({ code: 'upcoming', label: 'Bientôt' })
-  setHTML($('#pub-formats'), chips.map((f) =>
-    html`<button class="chip" role="radio" aria-checked="${String(format === f.code)}" data-format="${f.code}">${f.code === 'all' || f.code === 'upcoming' ? f.label : shortFormat(f.label)}</button>`))
-  $('#pub-sort-label').textContent = sort === 'title-asc' ? 'Trier' : SORTS[sort]
+  const filters = readFilters(p)
+  const sort = SORTS[p.get('tri')] ? p.get('tri') : DEFAULT_SORT
+  const nf = filterCount(filters)
+  $('#pub-fcount').textContent = nf
+  $('#pub-fcount').classList.toggle('hidden', !nf)
+  $('#pub-filter').setAttribute('aria-label', nf ? `Filtres (${nf} actifs)` : 'Filtres')
+  const fmtLabel = new Map(catalogFormats(PUB.catalog).map((f) => [f.code, shortFormat(f.label)]))
+  const active = [...filters.genres.map((g) => ['genres', g, g]), ...filters.periods.map((x) => ['periods', x, periodLabel(x)]),
+    ...filters.formats.map((x) => ['formats', x, fmtLabel.get(x) || x]), ...(filters.upcoming ? [['upcoming', '1', 'Bientôt disponibles']] : [])]
+  setHTML($('#pub-active'), active.map(([k, v, l]) => html`<button type="button" class="chip on" data-unset="${k}|${v}" aria-label="Retirer le filtre ${l}">${l} ${icon('x')}</button>`))
+  $('#pub-sort-label').textContent = sort === DEFAULT_SORT ? 'Trier' : SORTS[sort]
 
-  const searching = query.trim() !== '' || format !== 'all'
-  const recentBox = $('#pub-recent')
-  const recent = PUB.settings.show_recent && PUB.settings.recent_count > 0 ? recentlyAdded(PUB.catalog, PUB.settings.recent_count) : []
-  if (!searching && recent.length && !appendOnly) {
-    recentBox.classList.remove('hidden')
-    const keepScroll = $('.carousel', recentBox)?.scrollLeft || 0  // actualisation en direct : le carrousel garde sa position
-    setHTML(recentBox, html`<div class="section-title"><div><p class="pub-eyebrow">Nouveautés</p><h2 id="recent-h">Dernières arrivées</h2></div></div>
-      <div class="carousel no-scrollbar">${recent.map((v, i) => html`<div>${posterCard(v, i, { ribbon: 'Nouveau' })}</div>`)}</div>`)
-    if (keepScroll) $('.carousel', recentBox).scrollLeft = keepScroll
-  } else if (searching) recentBox.classList.add('hidden')
+  const searching = query.trim() !== '' || nf > 0
+  const rowsBox = $('#pub-rows')
+  if (!searching && !appendOnly) {
+    const rows = vitrineRows(PUB.catalog, { showRecent: PUB.settings.show_recent, recentCount: PUB.settings.recent_count })
+    // Actualisation en direct : chaque rangée garde sa position de défilement
+    const keep = new Map($$('.vrow', rowsBox).map((r) => [r.dataset.row, $('.carousel', r).scrollLeft]))
+    setHTML(rowsBox, rowsHtml(rows))
+    for (const r of $$('.vrow', rowsBox)) { const x = keep.get(r.dataset.row); if (x) $('.carousel', r).scrollLeft = x }
+    rowsBox.classList.toggle('hidden', !rows.length)
+  } else if (searching) rowsBox.classList.add('hidden')
 
-  const results = filterCatalog(PUB.catalog, { query, format, sort })
+  const results = filterCatalog(PUB.catalog, { query, sort, ...filters })
   PUB.lastCount = results.length
-  $('#all-h').textContent = searching ? 'Résultats' : 'Toutes les affiches'
-  $('#all-eyebrow').textContent = searching ? 'Recherche' : 'Catalogue'
+  $('#all-h').textContent = searching ? (query.trim() ? 'Résultats' : active.map((a) => a[2]).join(' · ')) : 'Toutes les affiches'
+  $('#all-eyebrow').textContent = searching ? (query.trim() ? 'Recherche' : 'Sélection') : 'Catalogue'
   $('#pub-count').textContent = plural(results.length, 'affiche')
   const box = $('#pub-results')
   if (!results.length) {
     setHTML(box, PUB.catalog.length
       ? html`<div class="empty"><div class="ico">${icon('search')}</div><h3>Aucune affiche trouvée</h3>
-          <p>${query ? `Aucune affiche disponible ne correspond à « ${query} ».` : 'Aucune affiche dans ce format pour le moment.'} N’hésitez pas à demander à la caisse.</p>
+          <p>${query ? `Aucune affiche disponible ne correspond à « ${query} »${nf ? ' avec ces filtres' : ''}.` : 'Aucune affiche ne correspond à ces filtres pour le moment.'} N’hésitez pas à demander à la caisse.</p>
           <button class="btn btn-secondary" data-act="reset">Voir toutes les affiches</button></div>`
       : html`<div class="empty"><div class="ico">${icon('sparkles')}</div><h3>Le catalogue est en préparation</h3><p>Revenez bientôt : de nouvelles affiches arrivent régulièrement.</p></div>`)
     return
@@ -3586,6 +3795,9 @@ ADMIN_PAGES.dashboard = async (page) => {
    ═══════════════════════════════════════════════════════════════════════ */
 ADMIN_PAGES.stock = async (page) => {
   const p = qs()
+  const pool = ADM.visuals.filter((v) => v.status !== 'archived')
+  const genreOpts = [...new Set(pool.flatMap((v) => genresOf(v.film)))].sort(compareGenres)
+  const decadeOpts = [...new Set(pool.map((v) => decadeOf(v.film)).filter(Boolean))].sort((a, b) => b - a)
   const statusOpts = [['active', 'Toutes (hors archives)'], ['available', 'Disponibles'], ['soldout', 'Épuisées'], ['hidden', 'Masquées'], ['archived', 'Archivées'], ['all', 'Toutes, archives comprises']]
   setHTML(page, html`${pageHead('Stock des affiches', plural(ADM.visuals.filter((v) => v.status !== 'archived').length, 'visuel enregistré', 'visuels enregistrés'),
       { actions: html`<a class="btn btn-primary" href="${A('/ajouter')}">${icon('plus')} Ajouter</a>` })}
@@ -3594,6 +3806,8 @@ ADMIN_PAGES.stock = async (page) => {
       <select class="select" data-f="statut" aria-label="Statut">${statusOpts.map(([k, l]) => html`<option value="${k}" ${attr((p.get('statut') || 'active') === k, 'selected')}>Statut : ${l}</option>`)}</select>
       <select class="select" data-f="format" aria-label="Format"><option value="all">Format : tous</option>${ADM.formats.map((f) => html`<option value="${f.id}" ${attr(p.get('format') === String(f.id), 'selected')}>Format : ${f.label} (en stock)</option>`)}</select>
       <select class="select" data-f="emplacement" aria-label="Emplacement"><option value="all">Emplacement : tous</option>${ADM.locations.map((l) => html`<option value="${l.id}" ${attr(p.get('emplacement') === l.id, 'selected')}>Emplacement : ${l.name}</option>`)}</select>
+      <select class="select" data-f="genre" aria-label="Genre"><option value="all">Genre : tous</option>${genreOpts.map((g) => html`<option value="${g}" ${attr(p.get('genre') === g, 'selected')}>Genre : ${g}</option>`)}</select>
+      <select class="select" data-f="decennie" aria-label="Décennie"><option value="all">Décennie : toutes</option>${decadeOpts.map((d) => html`<option value="${d}" ${attr(p.get('decennie') === String(d), 'selected')}>Décennie : ${decadeLabel(d)}</option>`)}</select>
     </div>
     <p class="muted small" style="margin:18px 0 10px;font-weight:700" data-count aria-live="polite"></p>
     <div class="vgrid two" data-list></div>
@@ -3602,7 +3816,7 @@ ADMIN_PAGES.stock = async (page) => {
   const input = $('[data-q]', page)
   const draw = () => {
     const sel = (k) => $(`[data-f="${k}"]`, page).value
-    const filters = { query: input.value, status: sel('statut'), formatId: sel('format') === 'all' ? 'all' : Number(sel('format')), locationId: sel('emplacement') }
+    const filters = { query: input.value, status: sel('statut'), formatId: sel('format') === 'all' ? 'all' : Number(sel('format')), locationId: sel('emplacement'), genre: sel('genre'), decade: sel('decennie') }
     const list = filterAdminVisuals(ADM.visuals, filters, ADM.formats, ADM.locations)
     $('[data-count]', page).textContent = plural(list.length, 'résultat')
     setHTML($('[data-list]', page), list.length ? list.slice(0, limit).map((v) => visualCard(v, { locationId: filters.locationId === 'all' ? undefined : filters.locationId }))
@@ -3615,7 +3829,7 @@ ADMIN_PAGES.stock = async (page) => {
   const syncUrl = () => {
     const q = new URLSearchParams()
     if (input.value) q.set('q', input.value)
-    for (const k of ['statut', 'format', 'emplacement']) { const v = $(`[data-f="${k}"]`, page).value; if (v !== 'all' && v !== 'active') q.set(k, v) }
+    for (const k of ['statut', 'format', 'emplacement', 'genre', 'decennie']) { const v = $(`[data-f="${k}"]`, page).value; if (v !== 'all' && v !== 'active') q.set(k, v) }
     setQuery(q)
   }
   input.addEventListener('input', () => { limit = 30; draw(); syncUrl() })
@@ -3629,6 +3843,40 @@ ADMIN_PAGES.stock = async (page) => {
 /* ═══════════════════════════════════════════════════════════════════════
    L. FICHE D'UNE AFFICHE
    ═══════════════════════════════════════════════════════════════════════ */
+/* ── Genres d'un film (choix manuel ou correction des genres TMDB) ───── */
+function genrePickerHtml(genres = []) {
+  const main = genres[0] || ''
+  const others = new Set(genres.slice(1))
+  const all = [...new Set([...GENRES, ...genres])].sort(compareGenres)
+  return html`<div class="stack" data-genre-picker>
+    <div class="field"><label for="g-main">Genre principal</label>
+      <select class="select" id="g-main" data-g-main><option value="" ${attr(!main, 'selected')}>Non classé (rangé dans « Autres »)</option>${all.map((g) => html`<option value="${g}" ${attr(g === main, 'selected')}>${g}</option>`)}</select>
+      <span class="hint">Sert à ranger l’affiche dans le catalogue papier et dans les rangées de la vitrine.</span></div>
+    <div class="field"><span class="label">Autres genres (facultatif)</span>
+      <div class="fchips">${all.map((g) => html`<button type="button" class="chip" data-g-other="${g}" aria-pressed="${String(others.has(g))}">${g}</button>`)}</div></div></div>`
+}
+function bindGenrePicker(root) {
+  root.addEventListener('click', (e) => { const c = e.target.closest('[data-g-other]'); if (c) c.setAttribute('aria-pressed', String(c.getAttribute('aria-pressed') !== 'true')) })
+}
+function readGenrePicker(root) {
+  const main = $('[data-g-main]', root).value
+  const others = $$('[data-g-other][aria-pressed="true"]', root).map((c) => c.dataset.gOther).filter((g) => g !== main)
+  return main ? [main, ...others] : others
+}
+function genreDialog(film, after) {
+  const m = openModal({ title: `Genres · ${film.title}`, size: 'sm', body: genrePickerHtml(film.genres || []),
+    footer: html`<button class="btn btn-ghost" data-close>Annuler</button><button class="btn btn-primary grow" data-save>${icon('check')} Enregistrer</button>` })
+  bindGenrePicker(m.el)
+  $('[data-save]', m.el).onclick = (e) => busy(e.currentTarget, async () => {
+    const genres = readGenrePicker(m.el)
+    try {
+      await api.update('films', { id: film.id }, { genres })
+      for (const x of ADM.visuals) if (x.film_id === film.id) x.film.genres = genres
+      m.close(); toast(genres.length ? `Genre : ${genres.join(', ')}` : 'Genre retiré (rangé dans « Autres »)'); after?.()
+    } catch (err) { toast(errMsg(err), 'error') }
+  })
+}
+
 ADMIN_PAGES.visual = async (page, { id }) => {
   const draw = async () => {
     const v = findVisual(id)
@@ -3664,6 +3912,10 @@ ADMIN_PAGES.visual = async (page, { id }) => {
             <div><p style="font-weight:800">${icon('book')} Catalogue papier</p>
               <p class="muted small">${v.binder_added_at ? `Page dans le classeur depuis le ${fmtDate(v.binder_added_at)}${inCatalogue(v, ADM.reservations) ? '' : ' : à retirer (plus aucun exemplaire disponible)'}` : inCatalogue(v, ADM.reservations) ? 'Page pas encore dans le classeur.' : 'Pas de page : aucun exemplaire disponible (en stock et non réservé).'}</p></div>
             ${inCatalogue(v, ADM.reservations) ? html`<button class="btn btn-secondary sm" data-act="catalogue">${icon('printer')} Page du catalogue</button>` : v.binder_added_at ? html`<button class="btn btn-secondary sm" data-binder-out="${v.id}">${icon('check')} Retirée du classeur</button>` : ''}</div>
+          <div class="card pad row wrap" style="gap:10px;justify-content:space-between">
+            <div><p style="font-weight:800">${icon('film')} Genre</p>
+              <p class="muted small" data-genres>${f.genres?.length ? html`<b style="color:var(--ink)">${f.genres[0]}</b>${f.genres.length > 1 ? ` · aussi : ${f.genres.slice(1).join(', ')}` : ''}` : 'Non classé : rangé dans « Autres » (vitrine et catalogue papier).'}</p></div>
+            <button class="btn btn-secondary sm" data-act="genres">${icon('pen')} Modifier</button></div>
           <section><div class="section-title"><h2 style="font-size:21px">Réservations clients${resas.length ? ` · ${resas.length}` : ''}</h2><button class="btn btn-primary sm" data-act="reserve" ${attr(!freeTotal, 'disabled')}>${icon('bookmark')} Réserver pour un client</button></div>
             ${resas.length ? html`<div class="resa-list">${resas.map((r) => resaCard(r, { showVisual: false }))}</div>` : html`<p class="muted small">${freeTotal ? 'Aucune réservation en cours.' : 'Aucun exemplaire libre à réserver.'}</p>`}</section>
           <section><div class="section-title"><h2 style="font-size:21px">Stock · ${plural(total, 'exemplaire')}</h2><button class="btn btn-primary sm" data-act="add">${icon('packagePlus')} Ajouter du stock</button></div>
@@ -3698,6 +3950,7 @@ ADMIN_PAGES.visual = async (page, { id }) => {
     $('[data-act="zoom"]', page).onclick = () => lightbox(img.visual(v, 'original'), v.label || f.title)
     $('[data-act="add"]', page).onclick = () => addStockSheet(v, {}, draw)
     $('[data-act="reserve"]', page).onclick = () => reserveSheet(v, draw)
+    $('[data-act="genres"]', page).onclick = () => genreDialog(f, draw)
     const catBtn = $('[data-act="catalogue"]', page)
     if (catBtn) catBtn.onclick = () => catalogueModal([v], 'Page du catalogue papier', draw)
     const fromInput = $('#v-from', page)
@@ -4699,6 +4952,7 @@ ADMIN_PAGES.add = async (page) => {
         <div class="field"><label for="m-year">Année de sortie</label><input class="input" id="m-year" name="release_year" inputmode="numeric" maxlength="4" value="${m.release_year}"></div></div>
       <div class="field"><label for="m-dir">Réalisation</label><input class="input" id="m-dir" name="director" value="${m.director}"></div>
       <div class="field"><label for="m-ov">Synopsis (facultatif)</label><textarea class="textarea" id="m-ov" name="overview">${m.overview}</textarea></div>
+      ${genrePickerHtml(m.genres || [])}
       <button class="btn btn-primary lg" type="submit">${icon('camera')} Continuer : photographier l’affiche</button></form>`)
     $('[data-form]', page).onsubmit = (e) => {
       e.preventDefault()
@@ -4706,9 +4960,10 @@ ADMIN_PAGES.add = async (page) => {
       const year = f.release_year.value.trim()
       const err = !f.title.value.trim() ? 'Le titre est obligatoire.' : year && !/^(18[89]\d|19\d\d|20\d\d|21\d\d)$/.test(year) ? 'Année invalide (ex. 1987).' : null
       if (err) return setHTML($('[data-err]', page), html`<div class="alert error">${err}</div>`)
-      S.film = { manual: { title: f.title.value.trim(), original_title: f.original_title.value.trim(), release_year: year, director: f.director.value.trim(), overview: f.overview.value.trim() } }
+      S.film = { manual: { title: f.title.value.trim(), original_title: f.original_title.value.trim(), release_year: year, director: f.director.value.trim(), overview: f.overview.value.trim(), genres: readGenrePicker(page) } }
       go('photo')
     }
+    bindGenrePicker($('[data-form]', page))
   }
 
   // ── Photo personnelle ───────────────────────────────────────────────
@@ -4817,7 +5072,7 @@ ADMIN_PAGES.add = async (page) => {
           const t = S.film.tmdb
           const film = lf ? { id: lf.id, title: lf.title }
             : t ? { tmdb_id: t.id, title: t.title, original_title: t.original_title, release_date: t.release_date, release_date_fr: t.release_date_fr || null, release_year: yearOf(t), overview: t.overview || null, genres: t.genres, runtime: t.runtime, director: t.director, tmdb_poster_path: t.poster_path }
-              : { title: S.film.manual.title, original_title: S.film.manual.original_title || null, release_year: S.film.manual.release_year ? Number(S.film.manual.release_year) : null, director: S.film.manual.director || null, overview: S.film.manual.overview || null }
+              : { title: S.film.manual.title, original_title: S.film.manual.original_title || null, release_year: S.film.manual.release_year ? Number(S.film.manual.release_year) : null, director: S.film.manual.director || null, overview: S.film.manual.overview || null, genres: S.film.manual.genres || [] }
           const r = await api.rpc('create_poster', { p: { film, visual, stock: stock.map((l) => ({ format_id: l.formatId, location_id: l.locationId, quantity: l.qty })), prices } })
           if (r.status === 'duplicate') {
             await api.removeFiles(uploaded).catch(() => {})
@@ -5009,17 +5264,35 @@ function inventoryDoc({ rows, opts, thumbs, scopeLabel }) {
  * Catalogue papier : une page A4 par affiche, pour les personnes qui n'utilisent pas le téléphone.
  * Affiche en grand, titre, formats disponibles avec leur prix (jamais les quantités), référence en gros.
  */
-function catalogueDoc(list, images, { prices = true } = {}) {
+function catalogueDoc(list, images, { prices = true, separators = false } = {}) {
   const s = ADM.settings
   const n = brandNames(s)
   const INK = '#17120c', MUTED = '#6b6152', GOLD = '#a5823f', ORANGE = '#c25a17', LINE = '#e3d6bd'
   const today = formatDay(todayParis())
-  const pages = list.map((v, i) => {
+  const sections = new Map(catalogueSections(list).map((x) => [x.genre, x.count]))
+  const out = []
+  let current = null
+  for (const v of list) {
+    const genre = primaryGenre(v.film)
+    if (separators && genre !== current) out.push(separatorPage(genre, sections.get(genre)))
+    current = genre
+    out.push(posterPage(v, genre))
+  }
+  function separatorPage(genre, count) {
+    return [
+      { canvas: [{ type: 'line', x1: 140, y1: 0, x2: 375, y2: 0, lineWidth: 1, lineColor: GOLD }], margin: [0, 230, 0, 0] },
+      { text: genre.toUpperCase(), fontSize: 40, bold: true, alignment: 'center', color: INK, characterSpacing: 3, margin: [0, 26, 0, 0] },
+      { text: plural(count, 'affiche'), alignment: 'center', color: MUTED, fontSize: 13, margin: [0, 10, 0, 0] },
+      { canvas: [{ type: 'line', x1: 140, y1: 0, x2: 375, y2: 0, lineWidth: 1, lineColor: GOLD }], margin: [0, 26, 0, 0] },
+      { text: 'Du film le plus récent au plus ancien', alignment: 'center', color: MUTED, fontSize: 10.5, italics: true, margin: [0, 14, 0, 0] },
+    ]
+  }
+  function posterPage(v, genre) {
     const im = images[v.id]
     // La page doit toujours tenir sur une seule feuille : l'affiche rapetisse un peu s'il y a plus de texte.
     const hasOrig = v.film.original_title && v.film.original_title !== v.film.title
     const MAX_W = 340
-    const MAX_H = 490 - (isUpcoming(v) ? 40 : 0) - (hasOrig ? 18 : 0) - (v.film.title.length > 34 ? 26 : 0) - (v.film.title.length > 50 ? 26 : 0) - (v.label && v.label.length > 40 ? 16 : 0)
+    const MAX_H = 470 - (isUpcoming(v) ? 40 : 0) - (hasOrig ? 18 : 0) - (v.film.title.length > 34 ? 26 : 0) - (v.film.title.length > 50 ? 26 : 0) - (v.label && v.label.length > 40 ? 16 : 0)
     let w = MAX_W, h = MAX_H
     if (im) { const k = Math.min(MAX_W / im.w, MAX_H / im.h); w = im.w * k; h = im.h * k }
     const poster = im ? { image: im.data, width: w, height: h } : { stack: [{ canvas: [{ type: 'rect', x: 0, y: 0, w: MAX_H * 2 / 3, h: MAX_H, lineWidth: 1, lineColor: LINE }] }, { text: 'Image indisponible', alignment: 'center', margin: [0, -MAX_H / 2 - 8, 0, 0], color: MUTED, fontSize: 12 }], width: MAX_H * 2 / 3 }
@@ -5030,6 +5303,10 @@ function catalogueDoc(list, images, { prices = true } = {}) {
       layout: { hLineWidth: () => 1.2, vLineWidth: () => 1.2, hLineColor: () => INK, vLineColor: () => INK },
     })
     return [
+      // Bandeau du genre : indique dans quelle partie du classeur ranger la page
+      { columns: [{ width: '*', canvas: [{ type: 'line', x1: 0, y1: 7, x2: 170, y2: 7, lineWidth: 0.8, lineColor: LINE }] },
+        { width: 'auto', text: genre.toUpperCase(), fontSize: 10, bold: true, color: ORANGE, characterSpacing: 2.5, margin: [10, 0, 10, 0] },
+        { width: '*', canvas: [{ type: 'line', x1: 0, y1: 7, x2: 170, y2: 7, lineWidth: 0.8, lineColor: LINE }] }], margin: [0, 0, 0, 8] },
       // Affiche encadrée d'un filet doré, centrée
       { columns: [{ width: '*', text: '' }, { width: 'auto', table: { body: [[{ ...poster, margin: [0, 0, 0, 0] }]] },
         layout: { hLineWidth: () => 1.5, vLineWidth: () => 1.5, hLineColor: () => GOLD, vLineColor: () => GOLD, paddingLeft: () => 0, paddingRight: () => 0, paddingTop: () => 0, paddingBottom: () => 0 } }, { width: '*', text: '' }], margin: [0, 4, 0, 0] },
@@ -5044,9 +5321,9 @@ function catalogueDoc(list, images, { prices = true } = {}) {
         { stack: [{ text: 'RÉFÉRENCE À INDIQUER EN CAISSE', fontSize: 9, bold: true, color: MUTED, characterSpacing: 1 }, { text: v.reference_code, fontSize: 30, bold: true, color: ORANGE, characterSpacing: 1.5, margin: [0, 2, 0, 0] }] },
         { text: 'Montrez cette page ou donnez la référence\nau comptoir : nous vous apportons l’affiche.', fontSize: 10.5, color: MUTED, alignment: 'right', margin: [0, 10, 0, 0], width: 'auto' },
       ] },
-      ...(i < list.length - 1 ? [{ text: '', pageBreak: 'after' }] : []),
     ]
-  })
+  }
+  const pages = out.map((p, i) => (i < out.length - 1 ? [...p, { text: '', pageBreak: 'after' }] : p))
   return {
     pageSize: 'A4', pageMargins: [40, 58, 40, 46],
     info: { title: list.length === 1 ? `${list[0].film.title} — catalogue ${n.full}` : `Catalogue des affiches — ${n.full}`, author: n.full },
@@ -5082,13 +5359,17 @@ async function prepareCatalogueImages(list, onProgress) {
  * Fenêtre d'impression du catalogue papier (une affiche, une sélection ou tout le catalogue).
  * Après impression, un bouton marque les pages comme rangées dans le classeur.
  */
-function catalogueModal(list, title, after) {
+function catalogueModal(list, title, after, { separators = null } = {}) {
   if (!list.length) return toast('Aucune affiche à imprimer.', 'info')
   let url = null
+  const secs = catalogueSections(list)
+  if (separators === null) separators = list.length > 1 && secs.length > 1
   const m = openModal({ title, size: 'sm',
     body: html`<div class="stack">
       <p class="muted small">${plural(list.length, 'page')} A4, une par affiche : l’affiche en grand, les formats disponibles et la référence à indiquer en caisse (jamais les quantités).</p>
+      ${list.length > 1 ? html`<p class="small"><b>Ordre :</b> ${secs.map((x) => `${x.genre} (${x.count})`).join(' · ')}<br><span class="muted xs">Par genre principal, puis du film le plus récent au plus ancien. Le genre est rappelé en haut de chaque page.</span></p>` : ''}
       ${switchHtml('cat-prices', true, 'Avec les prix', 'Les prix ne figurent que sur ce catalogue papier (tarifs des Réglages et prix personnalisés).')}
+      ${list.length > 1 ? switchHtml('cat-seps', separators, 'Page de séparation par genre', 'Une page avec le nom du genre au début de chaque partie du classeur.') : ''}
       <button class="btn btn-primary lg block" data-gen>${icon('printer')} Créer le PDF</button>
       <div class="hidden stack tight" data-progress><div class="progress"><div style="width:0%"></div></div><p class="xs muted" data-ptext></p></div>
       <div class="hidden stack tight" data-ready><div class="alert success">PDF prêt.</div>
@@ -5109,7 +5390,7 @@ function catalogueModal(list, title, after) {
       const missing = Object.values(images).filter((x) => !x).length
       if (missing) toast(`${plural(missing, 'affiche indisponible', 'affiches indisponibles')} : remplacée${missing > 1 ? 's' : ''} par un cadre avec le titre.`, 'info')
       text.textContent = 'Mise en page…'
-      const blob = await new Promise((res, rej) => { try { pdfMake.createPdf(catalogueDoc(list, images, { prices: $('input[name="cat-prices"]', m.el).checked })).getBlob(res) } catch (err) { rej(err) } })
+      const blob = await new Promise((res, rej) => { try { pdfMake.createPdf(catalogueDoc(list, images, { prices: $('input[name="cat-prices"]', m.el).checked, separators: !!$('input[name="cat-seps"]', m.el)?.checked })).getBlob(res) } catch (err) { rej(err) } })
       url = URL.createObjectURL(blob)
       const name = list.length === 1 ? `catalogue-${list[0].reference_code}.pdf` : `catalogue-affiches-${todayParis()}.pdf`
       Object.assign($('[data-dl]', m.el), { href: url, download: name })
@@ -5136,20 +5417,37 @@ ADMIN_PAGES.catalogue = async (page) => {
   setHTML(page, html`${pageHead('Catalogue papier', 'Un classeur au comptoir pour les clients qui n’utilisent pas le téléphone : une page A4 par affiche en stock.')}<div data-body></div>`)
   const draw = () => {
     const all = catalogueVisuals(ADM.visuals, ADM.reservations)
+    const secs = catalogueSections(all)
     const { toAdd, toRemove } = binderTodo(ADM.visuals, ADM.reservations)
     setHTML($('[data-body]', page), html`<div class="stack">
       <div class="grid2">
         <div class="card pad stack"><p class="eyebrow">Tout le catalogue</p><p class="display" style="font-size:26px;font-weight:600">${plural(all.length, 'page')}</p>
-          <p class="muted small">Toutes les affiches avec au moins un exemplaire disponible (non réservé), par ordre alphabétique, « à venir » comprises.</p>
+          <p class="muted small">Toutes les affiches avec au moins un exemplaire disponible (non réservé), « à venir » comprises : classées par genre, puis du film le plus récent au plus ancien.</p>
           <button class="btn btn-primary block" data-all ${attr(!all.length, 'disabled')}>${icon('printer')} Imprimer tout le catalogue</button></div>
         <div class="card pad stack"><p class="eyebrow">Pages manquantes du classeur</p><p class="display" style="font-size:26px;font-weight:600">${plural(toAdd.length, 'page')}</p>
           <p class="muted small">Affiches disponibles dont la page n’a pas encore été rangée dans le classeur.</p>
           <button class="btn btn-accent block" data-add ${attr(!toAdd.length, 'disabled')}>${icon('printer')} Imprimer ces pages</button></div>
       </div>
+      ${secs.length ? html`<div class="card pad stack"><div><p class="eyebrow">Par genre</p>
+          <p class="muted small" style="margin-top:2px">Imprimez seulement une partie du classeur : cochez un ou plusieurs genres (genre principal de chaque film).</p></div>
+        <div class="fchips" data-secs>${secs.map((x) => html`<button type="button" class="chip" data-sec="${x.genre}" aria-pressed="false">${x.genre} <small>${x.count}</small></button>`)}</div>
+        <div class="row wrap" style="gap:8px"><button class="btn btn-secondary sm" data-sec-all>Tout cocher</button>
+          <button class="btn btn-primary grow" data-sec-print disabled>${icon('printer')} <span data-sec-label>Cochez au moins un genre</span></button></div></div>` : ''}
       ${binderRemoveHtml(toRemove)}
       <p class="hint">Pour une seule affiche : bouton « Page du catalogue » sur sa fiche. La couverture et le sommaire peuvent être faits à part (Canva…).</p></div>`)
     $('[data-all]', page).onclick = () => catalogueModal(all, 'Imprimer tout le catalogue', draw)
-    $('[data-add]', page).onclick = () => catalogueModal(toAdd, 'Pages à ajouter au classeur', draw)
+    $('[data-add]', page).onclick = () => catalogueModal(toAdd, 'Pages à ajouter au classeur', draw, { separators: false })
+    const box = $('[data-secs]', page)
+    if (!box) return
+    const chosen = () => $$('[data-sec][aria-pressed="true"]', box).map((c) => c.dataset.sec)
+    const sync = () => {
+      const g = chosen(), n = g.length ? catalogueVisuals(ADM.visuals, ADM.reservations, { genres: g }).length : 0
+      $('[data-sec-print]', page).disabled = !n
+      $('[data-sec-label]', page).textContent = g.length ? `Imprimer ${plural(n, 'page')} (${g.join(', ')})` : 'Cochez au moins un genre'
+    }
+    box.onclick = (e) => { const c = e.target.closest('[data-sec]'); if (c) { c.setAttribute('aria-pressed', String(c.getAttribute('aria-pressed') !== 'true')); sync() } }
+    $('[data-sec-all]', page).onclick = () => { const on = chosen().length < secs.length; $$('[data-sec]', box).forEach((c) => c.setAttribute('aria-pressed', String(on))); sync() }
+    $('[data-sec-print]', page).onclick = () => { const g = chosen(); catalogueModal(catalogueVisuals(ADM.visuals, ADM.reservations, { genres: g }), g.length === 1 ? `Catalogue · ${g[0]}` : `Catalogue · ${g.length} genres`, draw) }
   }
   bindBinderActions(page, () => draw())
   ADM.refreshView = draw

@@ -808,6 +808,19 @@ try {
     const f = (await c.query('select f.release_date_fr::text d, f.tmdb_synced_at is not null s, f.genres from public.films f join public.poster_visuals v on v.film_id = f.id where v.id = $1', [r.visual_id])).rows[0]
     assert(f.d === '2026-03-18' && f.s === true && f.genres[0] === 'Animation', JSON.stringify(f))
   })
+  await test('genres corrigés à la main : conservés quand on ajoute un autre visuel TMDB du film', async () => {
+    await c.query(`update public.films set genres = '{Comédie,Animation}' where tmdb_id = 777002`)
+    await c.query(`select public.create_poster($1)`, [JSON.stringify({ film: { tmdb_id: 777002, title: 'Film stats', genres: ['Animation', 'Comédie'] },
+      visual: { source: 'tmdb', tmdb_file_path: '/stats-2.jpg' }, stock: [{ format_id: SMALL, location_id: locA, quantity: 1 }] })])
+    const g = (await c.query('select genres from public.films where tmdb_id = 777002')).rows[0].genres
+    assert(g.join() === 'Comédie,Animation', g.join())
+  })
+  await test('vitrine : date de sortie en France transmise (tri « plus récents »)', async () => {
+    await as(c, 'anon')
+    const r = (await c.query(`select release_date_fr::text d, genres from public.get_public_catalog() where title = 'Film stats' limit 1`)).rows[0]
+    await as(c, boss)
+    assert(r?.d === '2026-03-18' && r.genres[0] === 'Comédie', JSON.stringify(r))
+  })
   await as(c, 'anon')
   await test('vitrine : ouvrir une fiche compte une vue (sans donnée personnelle)', async () => {
     await c.query('select public.record_view($1)', [vS])

@@ -844,7 +844,8 @@ begin
       tmdb_synced_at = coalesce(excluded.tmdb_synced_at, public.films.tmdb_synced_at),
       release_year = coalesce(excluded.release_year, public.films.release_year),
       overview = coalesce(excluded.overview, public.films.overview),
-      genres = case when cardinality(excluded.genres) > 0 then excluded.genres else public.films.genres end,
+      -- Genres déjà choisis (éventuellement corrigés à la main) : conservés
+      genres = case when cardinality(public.films.genres) > 0 then public.films.genres else excluded.genres end,
       runtime = coalesce(excluded.runtime, public.films.runtime),
       director = coalesce(excluded.director, public.films.director),
       tmdb_poster_path = coalesce(excluded.tmdb_poster_path, public.films.tmdb_poster_path)
@@ -1044,13 +1045,14 @@ end $$;
 -- VITRINE PUBLIQUE : seules ces deux fonctions sont accessibles aux visiteurs.
 -- Ni quantité, ni emplacement, ni historique, ni information de compte.
 -- ═══════════════════════════════════════════════════════════════════════
+-- (supprimée puis recréée : la liste des colonnes renvoyées change d'une version à l'autre)
 drop function if exists public.get_public_catalog();
-create or replace function public.get_public_catalog()
+create function public.get_public_catalog()
 returns table (
   visual_id uuid, film_id uuid, title text, original_title text, release_date date, release_year smallint,
   overview text, genres text[], runtime integer, director text, label text, reference_code text,
   source public.visual_source, tmdb_file_path text, image_path text, thumb_path text,
-  added_at timestamptz, available_from date, upcoming boolean, formats jsonb
+  added_at timestamptz, available_from date, upcoming boolean, formats jsonb, release_date_fr date
 )
 language sql stable security definer set search_path = ''
 as $$
@@ -1067,7 +1069,8 @@ as $$
          v.available_from, coalesce(v.available_from > public.paris_today(), false),
          jsonb_agg(jsonb_build_object(
            'format_id', a.format_id, 'code', a.code, 'label', a.label, 'free', a.free > 0
-         ) order by a.sort_order)
+         ) order by a.sort_order),
+         fi.release_date_fr
     from public.poster_visuals v
     join public.films fi on fi.id = v.film_id
     join per_format a on a.visual_id = v.id

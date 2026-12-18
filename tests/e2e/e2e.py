@@ -148,7 +148,7 @@ def catalog():
                         "release_year": fi["release_year"], "overview": fi["overview"], "genres": fi["genres"], "runtime": fi["runtime"], "director": fi["director"],
                         "label": v["label"], "reference_code": v["reference_code"], "source": v["source"], "tmdb_file_path": v["tmdb_file_path"],
                         "image_path": v["image_path"], "thumb_path": v["thumb_path"], "added_at": v["created_at"], "formats": fm,
-                        "available_from": v.get("available_from"), "upcoming": upcoming(v)})
+                        "available_from": v.get("available_from"), "upcoming": upcoming(v), "release_date_fr": fi.get("release_date_fr")})
     return out
 
 
@@ -492,6 +492,8 @@ def handle_supabase_inner(route: Route):
             v = vis(q["id"][0].split(".", 1)[1]); v.update(body); return respond(route, [])
         data = [dict(v, film=film(v["film_id"])) for v in DB["visuals"]]
         return respond(route, data)
+    if table == "films" and req.method == "PATCH":
+        film(q["id"][0].split(".", 1)[1]).update(body); return respond(route, [])
     if table == "formats":
         if req.method == "PATCH":
             next(f for f in DB["formats"] if str(f["id"]) == q["id"][0].split(".", 1)[1]).update(body); return respond(route, [])
@@ -757,14 +759,46 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(350)
     check("recherche par année « 2014 »", pg.locator("#pub-count").inner_text() == "2 affiches")
     pg.get_by_label("Effacer la recherche").click()
-    pg.get_by_role("radio", name="Grand", exact=True).click()
-    pg.wait_for_timeout(250)
+    pg.wait_for_timeout(350)
+    # Accueil façon plateforme : rangées par thème, films les plus récents d'abord
+    rows = pg.locator("#pub-rows .vrow")
+    row_keys = [rows.nth(i).get_attribute("data-row") for i in range(rows.count())]
+    order = ["upcoming", "recent", "new"]
+    check(f"vitrine : rangées thématiques dans l’ordre ({', '.join(row_keys)})", [k for k in row_keys if k in order] == [k for k in order if k in row_keys] and all(row_keys.index("new") < row_keys.index(k) for k in row_keys if k.startswith("genre:")))
+    check("vitrine : rangées « Dernières arrivées » et par genre", "new" in row_keys and any(k.startswith("genre:") for k in row_keys))
+    first_grid = pg.locator("#pub-results a.pcard").first.get_attribute("aria-label")
+    check("tri par défaut : films les plus récents d’abord (Dune 2024)", first_grid.startswith("Dune"))
+    pg.screenshot(path=OUT / "01c-vitrine-rangees.png", full_page=True)
+    genre_row = next(k for k in row_keys if k.startswith("genre:"))
+    gname = genre_row.split(":", 1)[1]
+    pg.locator(f".vrow[data-row='{genre_row}'] [data-more]").click()
+    pg.wait_for_timeout(400)
+    n_genre = sum(1 for v in catalog() if gname in (v["genres"] or []))
+    check(f"« Tout voir » d’une rangée → grille du genre {gname} ({n_genre})", pg.locator("#pub-count").inner_text() == f"{n_genre} affiche{'s' if n_genre > 1 else ''}" and pg.locator("#pub-rows").is_hidden() and "genre=" in pg.url)
+    pg.go_back(); pg.wait_for_timeout(500)
+    check("retour arrière : rangées de nouveau affichées", pg.locator("#pub-rows").is_visible() and "genre=" not in pg.url)
+    # Panneau Filtres : genre + format combinés
+    pg.get_by_role("button", name="Filtres").click()
+    fp = pg.get_by_role("dialog", name="Filtres")
+    check("panneau Filtres : genres, périodes, formats avec le nombre d’affiches", fp.locator("[data-k='genres']").count() >= 3 and fp.locator("[data-k='periods']").count() >= 2 and fp.locator("[data-k='formats']").count() == 2)
+    pg.screenshot(path=OUT / "01d-filtres.png")
+    fp.locator("[data-k='formats'][data-v='large']").click()
+    fp.locator("[data-apply]").click()
+    pg.wait_for_timeout(350)
     check("filtre grand format", pg.locator("#pub-count").inner_text() == "2 affiches")
-    pg.select_option("#pub-sort", "release-desc")
-    pg.wait_for_timeout(250)
     check("tri + filtre combinés (Dune d’abord… absent du grand format → Mario 2023)", "Mario" in pg.locator("#pub-results a.pcard").first.get_attribute("aria-label"))
-    check("état conservé dans l’adresse", "format=large" in pg.url and "tri=release-desc" in pg.url)
-    pg.get_by_role("radio", name="Toutes").click()
+    pg.select_option("#pub-sort", "title-asc")
+    pg.wait_for_timeout(250)
+    check("état conservé dans l’adresse", "format=large" in pg.url and "tri=title-asc" in pg.url and pg.locator("#pub-fcount").inner_text() == "1")
+    pg.get_by_role("button", name="Filtres").click()
+    fp = pg.get_by_role("dialog", name="Filtres")
+    fp.locator("[data-k='genres'][data-v='Science-Fiction']").click()
+    want = sum(1 for v in catalog() if "Science-Fiction" in (v["genres"] or []) and any(f["code"] == "large" for f in v["formats"]))
+    check("panneau Filtres : nombre de résultats annoncé avant de valider", (f"Voir {want} affiche" in fp.locator("[data-apply]").inner_text()) if want else fp.locator("[data-apply]").is_disabled())
+    fp.get_by_role("button", name="Tout effacer").click()
+    fp.locator("[data-apply]").click(); pg.wait_for_timeout(300)
+    check("filtres effacés : tout le catalogue", pg.locator("#pub-fcount").is_hidden() and "format=" not in pg.url)
+    pg.select_option("#pub-sort", "release-desc"); pg.wait_for_timeout(200)
     pg.locator("a.pcard[href^='/affiche/vis-0a']").first.click()
     pg.wait_for_selector(".detail")
     pg.wait_for_timeout(500)
@@ -1041,7 +1075,7 @@ with sync_playwright() as pw:
     card = pg.locator("a.pcard[href^='/affiche/vis-3a']").first
     ctext = card.inner_text()
     check("vitrine : affiche à venir avec badge « Bientôt », date et réservation en caisse", "BIENTÔT" in ctext.upper() and "DÈS LE" in ctext.upper() and "Réservation possible en caisse" in ctext)
-    check("vitrine : filtre « Bientôt »", pg.get_by_role("radio", name="Bientôt").count() == 1)
+    check("vitrine : rangée « Bientôt disponibles »", pg.locator(".vrow[data-row='upcoming'] a.pcard[href^='/affiche/vis-3a']").count() == 1)
     check("vitrine : aucune donnée de réservation transmise", "Dupont" not in json.dumps(catalog()) and "0612345678" not in json.dumps(catalog()))
     card.scroll_into_view_if_needed(); pg.screenshot(path=OUT / "03b-vitrine-bientot.png")
     card.click(); pg.wait_for_selector("text=Réservation possible dès maintenant en caisse"); pg.wait_for_timeout(400)
@@ -1244,7 +1278,9 @@ with sync_playwright() as pw:
     info = subprocess.run(["pdfinfo", str(OUT / "catalogue.pdf")], capture_output=True, text=True).stdout
     pages = int(re.search(r"Pages:\s+(\d+)", info).group(1))
     tc = pdftext(OUT / "catalogue.pdf")
-    check(f"catalogue papier : une page par affiche disponible ({pages} pages)", pages == len(in_cat) and full not in in_cat)
+    main_genres = sorted({(film(v["film_id"])["genres"] or ["Autres"])[0] for v in in_cat})
+    check(f"catalogue papier : une page par affiche + une page par genre ({pages} pages)", pages == len(in_cat) + len(main_genres) and full not in in_cat)
+    check("catalogue papier : classé par genre, bandeau du genre en haut des pages", all(g.upper() in tc for g in main_genres) and tc.index(main_genres[0].upper()) < tc.index(main_genres[-1].upper()))
     check(f"catalogue papier : affiche entièrement réservée absente ({full_title}, {full['reference_code']})", full["reference_code"] not in tc and any(v["reference_code"] in tc for v in in_cat))
     check("catalogue papier : formats avec prix, référence à indiquer en caisse", "€" in tc and "RÉFÉRENCE À INDIQUER EN CAISSE" in tc and "AF-" in tc)
     check("catalogue papier : affiche à venir signalée", "BIENTÔT" in tc)
@@ -1281,6 +1317,36 @@ with sync_playwright() as pw:
     cm.get_by_role("button", name="Marquer comme ajoutée au classeur").click()
     ad.locator(".toast", has_text="Page marquée dans le classeur").wait_for()
     check("page d’une seule affiche : 1 page, puis marquée dans le classeur", p1 == 1 and bool(back.get("binder_added_at")))
+    # Impression d'une partie : un seul genre
+    ad.goto(BASE + "/espace-interne/catalogue-papier"); ad.wait_for_selector("text=Par genre")
+    pub_cat = [v for v in DB["visuals"] if v["status"] == "published" and free_of(v) > 0]
+    g_one = (film(pub_cat[0]["film_id"])["genres"] or ["Autres"])[0]
+    n_one = sum(1 for v in pub_cat if (film(v["film_id"])["genres"] or ["Autres"])[0] == g_one)
+    ad.locator(f"[data-sec='{g_one}']").click()
+    check(f"catalogue par genre : « {g_one} » seul → {n_one} page(s)", f"Imprimer {n_one} page" in ad.locator("[data-sec-print]").inner_text())
+    ad.locator("[data-sec-print]").click()
+    cm = ad.get_by_role("dialog", name=f"Catalogue · {g_one}")
+    cm.get_by_role("button", name="Créer le PDF").click()
+    cm.locator("[data-ready]:not(.hidden)").wait_for(timeout=60000)
+    with ad.expect_download() as dl5:
+        cm.locator("[data-dl]").click()
+    (OUT / "catalogue-genre.pdf").write_bytes(Path(dl5.value.path()).read_bytes())
+    pg5 = int(re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", str(OUT / "catalogue-genre.pdf")], capture_output=True, text=True).stdout).group(1))
+    check("catalogue d’un seul genre : ses pages uniquement, sans page de séparation, genre en bandeau", pg5 == n_one and g_one.upper().replace(" ", "") in pdftext(OUT / "catalogue-genre.pdf").replace(" ", ""))
+    cm.get_by_role("button", name="Fermer").click()
+    # Genre corrigé à la main sur la fiche d'une affiche, puis filtre du stock
+    am = film(vis("vis-3a")["film_id"]); before = list(am["genres"])
+    ad.goto(BASE + "/espace-interne/affiche/vis-3a"); ad.wait_for_selector("text=Genre")
+    ad.locator("[data-act='genres']").click()
+    gd = ad.get_by_role("dialog", name=re.compile("^Genres"))
+    gd.locator("[data-g-main]").select_option("Romance")
+    gd.locator("[data-g-other='Comédie']").click()
+    gd.get_by_role("button", name="Enregistrer").click()
+    ad.locator(".toast", has_text="Genre : Romance, Comédie").wait_for()
+    check("fiche : genres modifiés (principal + secondaire)", am["genres"] == ["Romance", "Comédie"] and ad.locator("[data-genres]").inner_text().startswith("Romance"))
+    ad.goto(BASE + "/espace-interne/stock?genre=Romance"); ad.wait_for_selector("[data-count]"); ad.wait_for_timeout(300)
+    check("stock : filtre par genre", ad.locator("[data-count]").inner_text() == "1 résultat" and ad.locator("select[data-f='decennie'] option").count() >= 3)
+    am["genres"] = before
     vis("vis-3a")["available_from"] = day_shift(-1)
     DB["reservations"][:] = [r for r in DB["reservations"] if not r["id"].startswith(("res-cat-", "res-gone-"))]
 
